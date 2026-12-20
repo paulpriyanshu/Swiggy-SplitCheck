@@ -1,7 +1,8 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRoom } from './RoomProvider';
-import { Avatar, Brand, QR } from './Bits';
+import { Avatar, Brand, QR, VegMark } from './Bits';
+import Dish from './Dish';
 import Link from 'next/link';
 import Picks from './Picks';
 import Mascot from './Mascot';
@@ -25,6 +26,7 @@ export default function Room() {
         <Pulse onOpen={() => setSheet('squad')} />
         <ChatBar />
         <Log />
+        <NextMeal />
         <form className="composer" onSubmit={submit}>
           <button type="button" className="btn quiet only-small" onClick={() => { setTab('picks'); setSheet('picks'); }}>My picks</button>
           <MentionInput value={text} onChange={setText} />
@@ -87,6 +89,8 @@ function Log() {
   const queue = messages.filter((m) => m.kind === 'bot' && (m.fresh || m.streaming) && !typed.has(m.id));
   const writing = queue[0]?.id, waiting = new Set(queue.slice(1).map((m) => m.id));
   const last = messages.at(-1);
+  // A card shows once, on the newest message about it, so a card sent again moves to the bottom.
+  const liveId = messages.findLast((m) => (m.proposal && m.proposal === S.proposal?.id && !S.plan) || (m.plan && m.plan === S.plan?.id))?.id;
 
   const toEnd = useCallback((force) => {
     const l = box.current; if (l && (force || l.scrollHeight - l.scrollTop - l.clientHeight < 260)) l.scrollTop = l.scrollHeight;
@@ -117,7 +121,7 @@ function Log() {
         if (m.kind === 'note') return <p className="note" key={m.id}>{m.text}</p>;
         if (m.kind === 'chat' && m.from === S.me.id) return <div className="msg mine" key={m.id}><div className="text"><Said text={m.text} /></div></div>;
         if (m.kind === 'chat') return <div className="msg" key={m.id}><Face id={m.from} person={m} /><div className="who">{m.name} <Alias id={m.from} /></div><div className="text"><Said text={m.text} /></div></div>;
-        return <BotMessage key={m.id} m={m} writing={writing === m.id} rate={queue.length} onStep={toEnd} onDone={finish} />;
+        return <BotMessage key={m.id} m={m} live={m.id === liveId} writing={writing === m.id} rate={queue.length} onStep={toEnd} onDone={finish} />;
       })}
       {busy.length > 0 && <div className="msg"><Bot /><div className="who">{busy.map((c) => c.name).join(' and ')}</div><div className="text dots" aria-label="Working"><i /><i /><i /></div></div>}
     </div>
@@ -138,9 +142,8 @@ function Past({ m }) {
 }
 const Bot = () => <img className="bot" src="/icon.svg" alt="" width="36" height="36" />;
 
-function BotMessage({ m, writing, rate, onStep, onDone }) {
+function BotMessage({ m, live, writing, rate, onStep, onDone }) {
   const { S, send } = useRoom();
-  const live = m.proposal ? S.proposal?.id === m.proposal && !S.plan : m.plan ? S.plan?.id === m.plan : false;
   const cards = !writing && live, me = m.mention?.id === S.me.id;
   return (
     <div className={'msg' + (cards ? ' full' : '') + (m.to ? ' private' : '')} data-id={m.id}>
@@ -149,10 +152,27 @@ function BotMessage({ m, writing, rate, onStep, onDone }) {
       <div className="text">{m.mention && <><span className={'mention' + (me ? ' me' : '')}>@{m.mention.name}</span> </>}
         {writing ? <Typed m={m} rate={rate} onStep={onStep} onDone={onDone} /> : m.text}</div>
       {!writing && m.deal && <div className="extra"><DealCard deal={m.deal} /></div>}
+      {!writing && m.dishes?.length > 0 && <div className="extra"><Dishes dishes={m.dishes} /></div>}
       {!writing && m.raise && S.me.needs.budget < m.raise && !S.plan && <div className="extra"><button className="btn" onClick={() => send({ type: 'needs', needs: { budget: m.raise } })}>Raise my cap to {rs(m.raise)}</button></div>}
       {cards && <div className={'extra' + (m.plan ? ' plan-box' : '')}>{m.proposal ? <ProposalCards /> : <PlanCard />}</div>}
     </div>
   );
+}
+
+/** The dishes a question was about: what, where, how much, and a button to check that place for everyone. */
+function Dishes({ dishes }) {
+  const { S, send } = useRoom();
+  return <ul className="dishlist">{dishes.map((d) => <li key={d.place + d.id}><Dish kind={d.art} /><div><span><VegMark veg={d.veg} /> {d.name}</span><small>{d.at}</small></div><b>{rs(d.price)}</b>
+    <button className="btn quiet" disabled={!!S.plan?.ref} onClick={() => send({ type: 'try', id: d.place })}>Check for the group</button></li>)}</ul>;
+}
+
+/** Once the meal is done and everyone has paid back, the next one starts here, under the chat. */
+function NextMeal() {
+  const { S, send } = useRoom(), p = S.plan;
+  if (!p?.ref || !p.payer || !p.people.some((x) => x.id === S.me.id)) return null;
+  const order = p.option.kind === 'order';
+  if ((order && p.track?.stage !== 4) || !p.split.every((s) => s.id === p.payer.id || p.paid[s.id])) return null;
+  return <div className="nextbar" role="status"><span>{order ? 'Delivered' : 'Done'} and all settled.</span><button className="btn" onClick={() => send({ type: 'fresh' })}>Plan the next meal</button></div>;
 }
 
 /** Writes text out at reading speed. If it's still coming from the model, the end just keeps moving. */

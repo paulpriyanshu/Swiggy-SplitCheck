@@ -124,3 +124,42 @@ test('after a restart, people bring their group and picks back', async () => {
   assert.equal(r.name, 'Hostel gang'); assert.equal(a.needs.budget, 300); assert.equal(a.persona.art, 'pizza'); assert.equal(r.join('Asha', T(1)), a, 'same key, same person');
   assert.equal(r.members.size, 2); assert.equal(r.messages.filter((m) => m.kind === 'bot').length, 0);
 });
+
+test('paying back can say which UPI ID the money came from, and the payer sees it', async () => {
+  const { room, people: [a, b], last } = world('Asha', 'Kabir');
+  room.chat(a, 'veg 400 tak ghar pe'); room.chat(b, 'veg 400 tak ghar pe'); await wait(30);
+  const o = room.proposal.options.find((x) => x.kind === 'order'); room.vote(a, o.id); room.vote(b, o.id);
+  room.pay(a, { upi: 'asha@okbank' });
+  assert.throws(() => room.markPaid(b, b.id, 'not a upi'), /UPI ID like/);
+  assert.throws(() => room.markPaid(a, b.id, 'asha@okbank'), /Only the person paying/);
+  room.markPaid(b, b.id, 'kabir@okaxis');
+  assert.equal(room.plan.paid[b.id], 'kabir@okaxis'); assert.match(room.messages.at(-2).text, /Kabir paid Asha ₹\d+ from kabir@okaxis/); assert.match(last(), /All settled/);
+  room.markPaid(b, b.id); assert.equal(room.plan.paid[b.id], undefined, 'undo still works');
+  room.chat(b, 'paise bhej diye kabir@okaxis se'); assert.equal(room.plan.paid[b.id], 'kabir@okaxis', 'typing it works too');
+});
+
+test('a food question shows the dishes and where they are, with a way to check each place', async () => {
+  const { room, people: [a, b], last } = world('Asha', 'Kabir');
+  room.setNeeds(b, { budget: 400, diet: 'veg' }); room.setNeeds(a, { budget: 400, diet: 'veg' }); await wait(30);
+  room.chat(b, '@chotu momos milenge?'); await wait(20);
+  const m = room.messages.at(-1); assert.ok(m.dishes?.length, last());
+  assert.ok(m.dishes.every((d) => /momos/i.test(d.name) && d.place && d.at && d.price), 'every card is a momos dish with its place');
+  room.chat(a, '@chotu pett kharab hai kuch light meal bata'); await wait(20);
+  assert.ok(room.messages.at(-1).dishes?.some((d) => d.art === 'bowl'), 'a light meal means healthy dishes');
+  assert.equal(b.needs.cravings.length, 0, 'asking never changes picks');
+});
+
+test('saying it instead of tapping: reopen voting, show the payment again, next meal', async () => {
+  const { room, people: [a, b], last } = world('Asha', 'Kabir');
+  room.chat(a, 'veg 400 tak ghar pe'); room.chat(b, 'veg 400 tak ghar pe'); await wait(30);
+  const o = room.proposal.options.find((x) => x.kind === 'order'); room.vote(a, o.id); room.vote(b, o.id); assert.ok(room.plan);
+  room.chat(a, 'lets reopen the voting'); await wait(30);
+  assert.equal(room.plan, null); assert.ok(room.proposal, 'a plan nobody acted on reopens'); assert.ok(room.messages.some((x) => /open again/.test(x.text)));
+  room.chat(a, 'options dobara dikhao'); assert.equal(room.messages.at(-1).proposal, room.proposal.id, 'the options card comes back at the bottom');
+  const p = room.proposal.options.find((x) => x.kind === 'order'); room.vote(a, p.id); room.vote(b, p.id);
+  room.pay(a, { upi: 'asha@okbank' }); await room.place(a);
+  room.chat(b, 'reopen voting'); assert.ok(room.plan, 'an order that is placed and unpaid stays'); assert.equal(room.messages.at(-1).plan, room.plan.id); assert.match(last(), /owes Asha ₹\d+ \(asha@okbank\)/);
+  room.chat(b, 'resend the payment'); assert.equal(room.messages.at(-1).plan, room.plan.id);
+  room.markPaid(b, b.id, 'kabir@okaxis'); room.chat(a, 'next meal'); await wait(30);
+  assert.equal(room.plan, null, 'delivered and settled: on to the next meal'); assert.match(room.messages.map((x) => x.text).join('\n'), /started the next meal/);
+});

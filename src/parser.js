@@ -5,8 +5,8 @@
 export const CRAVINGS = {
   biryani: ['Biryani', /biry?i?yani|biriyani|briyani|biryaani|pulao/], pizza: ['Pizza', /pizzas?/], burger: ['Burger', /burgers?/],
   chinese: ['Chinese', /chinese|noodles?|hakka|manchurian|momos?|chow ?mein|chaumin|fried rice/],
-  south: ['South Indian', /south indian|dosas?|dosai|idlis?|uttapam|sambh?ar/], north: ['North Indian', /north indian|butter chicken|dal makhani|dal|daal|naan|rotis?|thali|tandoori|kebabs?|rajma|chole/],
-  rolls: ['Rolls', /rolls?|kathi|wraps?|shawarma|frankie/], healthy: ['Healthy', /healthy|salads?|light food|halka/], dessert: ['Dessert', /desserts?|ice ?cream|cake|brownies?|something sweet|meetha|mithai/],
+  south: ['South Indian', /south indian|dosas?|dosai|idlis?|uttapam|sambh?ar/], north: ['North Indian', /north indian|butter chicken|dal makhani|dal|daal|naan|rotis?|thali|tandoori|kebabs?|rajma|chole|khichdi|khichri|kadhi|parathas?/],
+  rolls: ['Rolls', /rolls?|kathi|wraps?|shawarma|frankie/], healthy: ['Healthy', /healthy|salads?|light (?:food|meal|khana|khaana)|halka|pett? kharab|upset stomach/], dessert: ['Dessert', /desserts?|ice ?cream|cake|brownies?|something sweet|meetha|mithai/],
   chicken: ['Chicken', /chicken|murga|murgh?|chikan/], mutton: ['Mutton', /mutton|gosht/], paneer: ['Paneer', /paneer|panir/],
 };
 export const WISHES = {

@@ -67,10 +67,12 @@ const Step = ({ title, children }) => <section className="step"><h4>{title}</h4>
 
 export function PlanCard() {
   const { S, send } = useRoom(), person = usePerson();
-  const [upi, setUpi] = useState(''), [total, setTotal] = useState('');
+  const [upi, setUpi] = useState(''), [total, setTotal] = useState(''), [from, setFrom] = useState('');
   const p = S.plan, o = p.option, me = S.me.id, inPlan = p.people.some((x) => x.id === me), order = o.kind === 'order', mine = p.split?.find((s) => s.id === me);
   const link = mine && `upi://pay?pa=${encodeURIComponent(p.payer.upi)}&pn=${encodeURIComponent(p.payer.name)}&am=${mine.amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent('SplitCheck ' + o.restaurant.name)}`;
   const pay = (e) => { e.preventDefault(); send({ type: 'pay', upi, total: total.replace(/[₹,\s]/g, '') }); };
+  // Paying back: say which UPI ID it's from, and on a phone go straight to the UPI app with the amount filled in.
+  const payBack = (e) => { e.preventDefault(); if (send({ type: 'paid', id: me, upi: from.trim() }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) location.href = link; };
   return (
     <article className="place plan"><Photo o={o} /><div className="body"><Facts o={o} />{!p.ref && <Crowd option={o} />}
       {p.alt && !p.ref && <Alternative plan={p} inPlan={inPlan} />}
@@ -84,12 +86,18 @@ export function PlanCard() {
           <button className="btn">{order ? 'I’ll pay, split it' : 'I paid, split it'}</button></form></Step>
       )}
       {p.split && p.payer.id === me && p.split.length > 1 && (
-        <Step title="Coming back to you"><ul className="owed">{p.split.filter((s) => s.id !== me).map((s) => <li key={s.id}><Avatar person={person(s.id)} /><span>{s.name}</span><b>{rs(s.amount)}</b><button className={p.paid[s.id] ? 'paid' : 'link'} onClick={() => send({ type: 'paid', id: s.id })}>{p.paid[s.id] ? 'Received' : 'Mark received'}</button></li>)}</ul></Step>
+        <Step title="Coming back to you"><ul className="owed">{p.split.filter((s) => s.id !== me).map((s) => <li key={s.id}><Avatar person={person(s.id)} /><span>{s.name}{typeof p.paid[s.id] === 'string' && <small className="sub"> from {p.paid[s.id]}</small>}</span><b>{rs(s.amount)}</b><button className={p.paid[s.id] ? 'paid' : 'link'} onClick={() => send({ type: 'paid', id: s.id })}>{p.paid[s.id] ? 'Received' : 'Mark received'}</button></li>)}</ul></Step>
       )}
       {p.split && p.payer.id === me && order && !p.ref && <div className="acts"><button className="btn" onClick={() => send({ type: 'place', anyway: !!p.late })}>{p.late ? `Place anyway, ${o.restaurant.eta} mins` : `Place demo order, ${rs(o.bill.total)}`}</button></div>}
       {mine && p.payer.id !== me && (
-        <Step title={`Pay ${p.payer.name}`}>{p.paid[me] ? <p className="paid">{rs(mine.amount)} marked as paid</p> : <div className="due"><div><p className="amt">{rs(mine.amount)}</p><p className="sub">to {p.payer.upi}</p></div><QR text={link} /></div>}
-          <div className="acts">{!p.paid[me] && <a className="btn" href={link}>Open UPI app</a>}<button className="btn quiet" onClick={() => send({ type: 'paid', id: me })}>{p.paid[me] ? 'Undo' : 'I’ve paid'}</button></div></Step>
+        <Step title={`Pay ${p.payer.name}`}>{p.paid[me] ? <>
+          <p className="paid">{rs(mine.amount)} paid{typeof p.paid[me] === 'string' ? ` from ${p.paid[me]}` : ''}</p>
+          <div className="acts"><button className="btn quiet" onClick={() => send({ type: 'paid', id: me })}>Undo</button></div></> : <>
+          <div className="due"><div><p className="amt">{rs(mine.amount)}</p><p className="sub">to {p.payer.upi}</p></div><QR text={link} /></div>
+          <form className="payform" onSubmit={payBack}>
+            <label>Your UPI ID, the one you’re paying from<input name="from" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="name@okbank" autoCapitalize="none" spellCheck={false} autoComplete="off" /></label>
+            <div className="acts"><button className="btn">Pay {rs(mine.amount)}</button><a className="btn quiet" href={link}>Open UPI app</a></div>
+          </form></>}</Step>
       )}
       {p.track && <Track track={p.track} name={o.restaurant.name} />}
       {order && p.ref && <p className="done">Demo order {p.ref} placed. A real one would arrive around {new Date(p.due).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}.</p>}

@@ -374,3 +374,10 @@ dialog .btn{margin-top:10px}dialog .link{margin-top:14px}
 @media(max-width:640px){.saved li{flex-wrap:wrap}.saved li>span:last-child{width:100%;display:flex;justify-content:space-between}}
 .hero .saved{width:min(980px,100%);margin:0 0 26px;padding:0;color:#fff}.hero .saved h2{font-size:22px}.hero .saved li{color:var(--ink);background:#fff}.hero .saved .hint{color:#fff}
 .chatbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:2px clamp(14px,3vw,40px);background:#fff;border-bottom:1px solid var(--line);font-size:14px;color:var(--ink-2)}.chatbar .link{font-size:15px;min-height:40px}.chatbar .link:disabled{opacity:.45;cursor:default}.activity .link+.link{margin-left:16px}
+/* dishes a question was about */
+.dishlist{display:grid;gap:10px;max-width:560px}
+.dishlist li{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:4px 12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:16px;padding:8px 12px 8px 8px}
+.dishlist .dish{width:56px;grid-row:span 2}.dishlist span{font-weight:800;display:flex;gap:6px;align-items:center}.dishlist small{color:var(--ink-2);font-size:15px}
+.dishlist b{font-weight:900;font-variant-numeric:tabular-nums}.dishlist .btn{grid-column:2/4;justify-self:start;min-height:36px;padding:0 14px;font-size:15px}
+/* next meal, above the message box */
+.nextbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 16px 8px;padding:10px 12px 10px 16px;border-radius:16px;background:#e7f5ee;color:var(--green);font-weight:800}

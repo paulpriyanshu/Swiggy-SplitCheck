@@ -14,9 +14,13 @@ export const validCode = (code) => code.length === 6 && [...code].every((c) => A
 // Work that carries on after the call that started it. A server waits for all of it (idle) before saving the room.
 const ASYNC = ['gauge', 'tryPlace', 'listen', 'reply', 'suggest', 'miss', 'recommend', 'settleTie', 'reroute', 'recheck', 'refreshLoad', 'crowd', 'book', 'place'];
 export const STAGES = [['Order accepted', 0], ['Kitchen is cooking', 0.12], ['Rider picked it up', 0.5], ['Almost there', 0.82], ['Delivered', 1]];
-const ASKING = /\?|\b(kya|kaun\w*|kon\w*|kis\w*|kahan|kidhar|kitn[aie]|kab|kyu\w*|kaise|kaisa|kaisi|which|what|where|when|how|why|who|whose|is|are|can|does|do you|tell|batao|bata|suna\w*|joke|compare|better)\b/i;
+const ASKING = /\?|\b(mil(?:ega|egi|enge|ta|ti|te)|available|kya|kaun\w*|kon\w*|kis\w*|kahan|kidhar|kitn[aie]|kab|kyu\w*|kaise|kaisa|kaisi|which|what|where|when|how|why|who|whose|is|are|can|does|do you|tell|batao|bata|suna\w*|joke|compare|better)\b/i;
 const WANTING = /\b(mujhe|chahiye|khaunga|khaungi|lunga|lungi|khana hai|khani hai|i want|i need|i'?ll have|i'?m|my budget is|mera budget \d+)\b/i;
 const OPPOSITE = { spicy: 'mild', mild: 'spicy', cheap: 'fancy', fancy: 'cheap' };
+// Things people say instead of tapping: start over, or show a card again at the bottom of the chat.
+const REOPEN = /\b(re-?open\w*|open (?:the )?vot\w*|vot(?:e|ing) (?:dobara|phir se|again|wapas)|(?:dobara|phir se) vot\w*|start (?:the )?voting|voting (?:shuru|khol\w*|start)|next (?:meal|order)|new order|agla (?:order|khana)|naya order)\b/;
+const RESEND = /\b(resend|send (?:it |that |the )?again|show|dikha\w*|bhej\w*|dobara|phir se|wapas|again)\b/, CARD = /\b(payments?|pay|upi|qr|plan|card|order|bill|options?|votes?|voting|widget|split|hisaab|hisab)\b/;
+const ART = { chinese: 'noodles', south: 'dosa', north: 'thali', rolls: 'roll', healthy: 'bowl' }; // dish tag → plate drawing
 export const MAX_PEOPLE = 20;
 const COLORS = ['#B4380A', '#0F7A52', '#6A3FB5', '#1763A6', '#A3245E', '#7A5B00', '#2F6B73', '#8A3FA0'];
 const DIETS = ['veg', 'nonveg', 'jain'], MODES = ['order', 'out', 'either'];
@@ -239,7 +243,7 @@ export class Room {
       const upi = text.match(UPI_IN)?.[1];
       if (upi && !p.payer) { const total = p.option.kind === 'dineout' ? text.replace(upi, '').replace(/,/g, '').match(/\d{2,6}/)?.[0] : undefined; this.pay(m, { upi, total }); return true; }
       if (p.alt && !p.ref && /\b(switch|badal (?:do|lo)|change (?:it|kar do))\b/.test(t)) { if (!p.alt.votes[m.id]) this.switchVote(m); return true; }
-      if (p.split && p.payer.id !== m.id && !p.paid[m.id] && /\b(paid|pay kar diya|(?:paise|payment) (?:bhej|de|kar) (?:diye|diya|di)|bhej diya|payment done)\b/.test(t)) { this.markPaid(m, m.id); if (!p.split.every((s) => s.id === p.payer.id || p.paid[s.id])) this.bot(say('gotPaid', m.hi), { re: m }); return true; }
+      if (p.split && p.payer.id !== m.id && !p.paid[m.id] && /\b(paid|pay kar diya|(?:paise|payment) (?:bhej|de|kar) (?:diye|diya|di)|bhej diya|payment done)\b/.test(t)) { this.markPaid(m, m.id, text.match(UPI_IN)?.[1]); if (!p.split.every((s) => s.id === p.payer.id || p.paid[s.id])) this.bot(say('gotPaid', m.hi), { re: m }); return true; }
       if (p.ref && p.track && /\b(track|kahan|kidhar|where|status|kab|kitna time|kitni der|aaya|reached)\b/.test(t)) { this.whereIsIt(m); return true; }
       if (p.option.kind === 'order' && !p.ref && /\b(order (?:kar ?do|karo|kar de|laga do|place|now|it|confirm)|place (?:the |my )?order|confirm (?:the )?order)\b/.test(t)) {
         if (!p.payer) this.bot(say('whoPays', this.hi), { agent: 'dispatcher', re: m });
@@ -252,14 +256,46 @@ export class Room {
         if (slot) this.book(m, slot.id).catch((e) => { this.bot(e.message, { re: m }); this.push(); }); else this.bot(say('times', m.hi, p.option.slots.map((s) => s.time)), { agent: 'dispatcher', re: m });
         return true;
       }
-      return false;
+      return this.again(m, t);
     }
+    if (this.again(m, t)) return true;
     const place = this.provider.findPlace?.(text);
     if (place && !asking && !/\b(nahi|mat|not|don'?t|hate|bad|bekar|tha|was)\b/.test(t)) {
       const o = opts?.find((x) => x.id === place.id);
       if (o && /\b(vote|done|final|lock|book|order|mang\w*|chalo|chalte|chalein|yes|haan|pakka|let'?s|le lo|this|wala)\b/.test(t)) { this.say(m, o); return true; }
       if (this.ready(m)) { this.tryPlace(m, place.id); return true; }
     }
+    return false;
+  }
+  /** "reopen voting", "next meal", "show the payment again": do it, or bring the card back to the bottom of the chat. */
+  again(m, t) {
+    if (t.trim().split(' ').length > 7) return false; // a longer message is about food, not a button
+    if (REOPEN.test(t)) {
+      if (!this.plan || this.unlock(m)) this.suggest({ by: m });
+      else { this.bot(say('cantReopen', this.hi), { re: m }); this.resend(m); }
+      return true;
+    }
+    if (RESEND.test(t) && CARD.test(t)) { this.resend(m); return true; }
+    return false;
+  }
+  /** The plan or the options again, as a new message, so the card shows up at the bottom. */
+  resend(m) {
+    const p = this.plan, hi = this.hi;
+    if (p) {
+      const owed = !p.payer ? (p.ref || p.option.kind === 'order' ? say('noPayer', hi) : '')
+        : p.split.filter((s) => s.id !== p.payer.id).map((s) => `${s.name} ${p.paid[s.id] ? `paid ${p.payer.name} ₹${s.amount}` : `owes ${p.payer.name} ₹${s.amount} (${p.payer.upi})`}.`).join(' ');
+      return this.bot(say('planAgain', hi, p.option.restaurant.name, owed), { plan: p.id, re: m });
+    }
+    if (this.proposal) return this.bot(say('again', hi), { proposal: this.proposal.id, re: m, agent: 'scout' });
+    this.suggest({ by: m });
+  }
+  /** Everyone has paid back whoever paid. */
+  settled() { const p = this.plan; return !!p?.payer && p.split.every((s) => s.id === p.payer.id || p.paid[s.id]); }
+  /** A locked plan makes way for a new search when nothing has happened to it yet, or when that meal is over and paid for. */
+  unlock(by) {
+    const p = this.plan; if (!p) return true;
+    if (p.ref && this.settled() && (p.option.kind !== 'order' || p.track?.stage === STAGES.length - 1)) { this.plan = null; this.note(`${by?.name ?? 'Someone'} started the next meal`); this.gauge(); return true; }
+    if (!p.ref && !p.busy && !Object.keys(p.paid).length) { this.plan = null; this.note(`${by?.name ?? 'Someone'} wanted something else, so voting is open again`); return true; }
     return false;
   }
   /** A vote made in words. It never un-votes, and it says how many more are needed. */
@@ -269,7 +305,7 @@ export class Room {
   }
   /** Someone named a place, or tapped a deal: check it against everyone and add it to the vote. */
   async tryPlace(m, id) {
-    if (this.plan) { this.bot(say('lockedSearch', this.hi), { re: m }); return this.push(); }
+    if (this.plan && !this.unlock(m)) { this.bot(say('lockedSearch', this.hi), { re: m }); return this.push(); }
     const people = this.eaters, place = this.provider.outlet?.(id);
     if (!place) throw new UserError('That restaurant isn’t available here.');
     if (!people.length) { this.bot(say('nobody', this.hi), { agent: 'host', re: m }); return this.push(); }
@@ -356,11 +392,13 @@ export class Room {
       // "aur sabse mehnga?" only makes sense with the question before it.
       if (before && !info.dishes.length && !info.place && q.split(' ').length <= 7 && /\b(aur|and|what about|wahan|there|it|that|iska|uska|usme|isme|sabse|cheapest|most)\b/i.test(q) && !info.lines.some((l) => l.names.some((n) => n.length > 2 && ` ${q.toLowerCase()} `.includes(` ${n} `)))) info = await gather(this, `${before.q} ${q}`);
     } catch (e) { console.error(e); }
-    const onText = (t) => { if (msg) this.stream(msg, t); else msg = this.bot(t, { agent: 'host', re: m, streaming: true }); };
+    // The dishes the answer is about, as cards: where each one is, and a button to check that place for the group.
+    const dishes = info?.dishes.length && !info.place ? { dishes: info.dishes.slice(0, 4).map((d) => ({ id: d.id, name: d.name, price: d.price, veg: d.veg, art: ART[d.tags[0]] ?? d.tags[0] ?? 'thali', at: d.at, place: d.atId })) } : {};
+    const onText = (t) => { if (msg) this.stream(msg, t); else msg = this.bot(t, { agent: 'host', re: m, streaming: true, ...dishes }); };
     if (this.agents.on && this.canAsk()) { try { out = await this.work('host', () => this.agents.answer(q, { hi: !!m.hi, onText, name: this.nick ?? 'SplitCheck', lines: info?.lines, best: info?.best, before })); } catch { /* answer from the facts instead */ } }
     out ??= this.plainAnswer(m, q, info);
     if (this.members.has(m.id)) m.asked = { q, a: out, at: Date.now() };
-    if (msg) this.stream(msg, out, true); else this.bot(out, { agent: 'host', re: m });
+    if (msg) this.stream(msg, out, true); else this.bot(out, { agent: 'host', re: m, ...dishes });
     this.push();
   }
   /** Without Gemma, or when its answer fails the checks, read the facts out directly. */
@@ -383,7 +421,7 @@ export class Room {
   }
   async suggest({ more = false, by } = {}) {
     this.run++;
-    if (this.plan) return this.bot(say('lockedSearch', this.hi), { re: by });
+    if (this.plan && !this.unlock(by)) return this.bot(say('lockedSearch', this.hi), { re: by });
     const people = this.eaters;
     if (!people.length) return this.bot(say('nobody', this.hi), { agent: 'host', re: by });
     const run = ++this.run;
@@ -634,10 +672,17 @@ export class Room {
     } finally { delete p.busy; }
     this.bot(`Demo order placed with ${p.option.restaurant.name}. A real one would take about ${p.option.restaurant.eta} minutes${p.option.load.level === 'calm' ? '' : ', because the kitchen is busy'}.`); this.startTracking(p, p.option.restaurant.eta); this.push();
   }
-  markPaid(m, id) {
+  /** `upi`: the ID the money came from, when the person paying back gives it. The payer sees it, to check against their bank. */
+  markPaid(m, id, upi) {
     const p = this.needPlan();
     if (!p.split?.some((s) => s.id === id) || id === p.payer.id || (m.id !== id && m.id !== p.payer.id)) throw new UserError('You can’t change that payment.');
-    if (p.paid[id]) delete p.paid[id]; else p.paid[id] = true;
+    if (upi !== undefined && !p.paid[id]) {
+      upi = String(upi ?? '').trim();
+      if (m.id !== id) throw new UserError('Only the person paying can add their UPI ID.');
+      if (!UPI.test(upi)) throw new UserError('Enter a UPI ID like name@okbank.');
+      this.bot(`${m.name} paid ${p.payer.name} ₹${p.split.find((s) => s.id === id).amount} from ${upi}.`, { re: this.members.get(p.payer.id) });
+    }
+    if (p.paid[id]) delete p.paid[id]; else p.paid[id] = upi || true;
     if (p.split.every((s) => s.id === p.payer.id || p.paid[s.id])) this.bot('Everyone’s marked as paid. All settled.');
     this.push();
   }

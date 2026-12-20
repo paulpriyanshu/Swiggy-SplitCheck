@@ -5,6 +5,8 @@ import { withLoad } from './engine.js';
 
 const has = (t, re) => new RegExp(`\\b(?:${re.source ?? re})\\b`).test(t);
 const DIET = { veg: 'veg', nonveg: 'non-veg', jain: 'Jain' };
+// Words that also turn up in dish names ("with") or are never a dish, so they don't count as asking for one.
+const STOP = new Set('with from have that this what which where kahan kaha kuch wala wali wale bata batao bolo milega milegi milenge milta milti available chahiye khana khaana menu order sabse cheapest sasta best kaunsa konsa kisme kidhar protein zyada jyada spicy teekha healthy light halka'.split(' '));
 
 /** Returns { lines: [{ text, names }], found, dishes }. `names` are what a price must be quoted with. */
 export async function gather(room, text) {
@@ -36,13 +38,15 @@ export async function gather(room, text) {
   let dishes = [];
   for (const r of outlets) {
     if (place && r.id !== place.id) continue;
-    for (const d of await provider.get_restaurant_menu(r.id)) dishes.push({ ...d, at: r.name });
+    for (const d of await provider.get_restaurant_menu(r.id)) dishes.push({ ...d, at: r.name, atId: r.id });
   }
   if (veg) dishes = dishes.filter((d) => (veg === 'jain' ? d.jain : veg === 'veg' ? d.veg : !d.veg));
   if (has(t, WISHES.spicy[1]) && !has(t, WISHES.mild[1])) dishes = dishes.filter((d) => d.spicy);
   const protein = has(t, 'protein'), cheap = has(t, WISHES.cheap[1]) || has(t, 'kam (?:price|daam|paise)'), dear = has(t, 'mehe?nga|expensive|premium|costly'), cap = Number(t.match(/\b(?:under|below|within|max) (\d{2,5})\b|\b(\d{2,5}) (?:tak|ke andar|se kam)\b/)?.slice(1).find(Boolean) ?? 0);
-  const asked = place || tags.length || veg || protein || cheap || dear || cap;
-  if (tags.length) dishes = dishes.filter((d) => tags.every((k) => d.tags.includes(k)));
+  // A dish asked for by name ("momos", "paneer tikka") beats a whole cuisine.
+  const words = t.split(' ').filter((w) => w.length >= 4 && !STOP.has(w)), named = place ? [] : dishes.filter((d) => words.some((w) => ` ${normalise(d.name)} `.includes(` ${w}`)));
+  const asked = place || named.length || tags.length || veg || protein || cheap || dear || cap;
+  if (named.length) dishes = named; else if (tags.length) dishes = dishes.filter((d) => tags.every((k) => d.tags.includes(k)));
   if (cap) dishes = dishes.filter((d) => d.price <= cap);
   dishes.sort((a, b) => (protein ? b.protein - a.protein : dear ? b.price - a.price : a.price - b.price));
   if (!tags.includes('dessert') && !place) dishes = dishes.filter((d) => !d.tags.includes('dessert'));

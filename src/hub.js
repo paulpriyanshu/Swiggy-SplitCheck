@@ -169,7 +169,7 @@ const ACTIONS = {
   fresh: (r, m) => r.fresh(m),
   rename: (r, m, d) => r.rename(m, d.name),
   try: (r, m, d) => r.tryPlace(m, String(d.id)),
-  paid: (r, m, d) => r.markPaid(m, d.id),
+  paid: (r, m, d) => r.markPaid(m, d.id, d.upi),
   remove: (r, m, d) => r.removeOffline(m, d.id),
   leave: (r, m) => r.leave(m.id),
 };
