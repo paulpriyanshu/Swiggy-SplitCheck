@@ -1,0 +1,29 @@
+{
+  "name": "splitcheck",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Group food decisions and split checkout in a no-login chat room. Case competition prototype.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "dev": "node server.js --dev",
+    "build": "next build",
+    "start": "node server.js",
+    "demo": "node server.js --rush",
+    "prod": "node server.js --prod",
+    "check-gemini": "node scripts/check-gemini.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@neon/config": "^1.18.1",
+    "@neon/env": "^2.1.30",
+    "@neondatabase/serverless": "^1.2.2",
+    "next": "^16.5.3",
+    "qrcode-generator": "^2.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
+  }
+}
