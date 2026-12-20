@@ -90,7 +90,7 @@ export function makeSampleProvider({ now = () => new Date(), loads = null, demoR
     async get_restaurant_menu(id) { return food.find((r) => r.id === id).menu; },
     async fetch_food_coupons(id) { return food.find((r) => r.id === id).coupons; },
     outlet: (id) => food.find((r) => r.id === id) ?? tables.find((r) => r.id === id),
-    addOutlet(r) { food.push(r); },
+    addOutlet(r) { const i = food.findIndex((x) => x.id === r.id); if (i < 0) food.push(r); else food[i] = r; },
     makeDish: (name, price, type, tags) => d(name, price, type, 0, ...tags.filter((t) => !['chicken', 'mutton', 'paneer'].includes(t))),
     /** The restaurant a message names, if any. The first two words are enough: "Ghee Roast". */
     findPlace(text) {

@@ -1,9 +1,12 @@
-// Live rush for the home page. server.js shares its provider, so the numbers
-// here are the same ones the rooms use.
+// Live rush for the home page, from the same provider the rooms use.
+import { channels, provider } from '@/src/hub';
+import { guard } from '@/src/limits';
+
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
-  const { provider, lanUrl } = globalThis.splitcheck;
+export async function GET(req) {
+  const slow = guard(req, 'read'); if (slow) return slow;
+  await channels(); // brings in the restaurants people added
   const [food, tables, loads] = await Promise.all([provider.search_restaurants(), provider.search_restaurants_dineout(), provider.get_outlet_load()]);
   const menus = await Promise.all(food.map((r) => provider.get_restaurant_menu(r.id)));
   const coupons = await Promise.all(food.map((r) => provider.fetch_food_coupons(r.id)));
@@ -17,5 +20,5 @@ export async function GET() {
     const best = slots[i].reduce((a, b) => (b.extra < a.extra ? b : a));
     return [{ kind: 'dineout', id: restaurant.id, restaurant, slots: slots[i], load: { extra: best.extra, level: best.level, best: best.id } }];
   });
-  return Response.json({ order, dineout, phoneUrl: lanUrl() });
+  return Response.json({ order, dineout, phoneUrl: null });
 }

@@ -8,11 +8,13 @@
     "node": ">=20.12"
   },
   "scripts": {
-    "dev": "node server.js --dev",
+    "dev": "next dev",
     "build": "next build",
-    "start": "node server.js",
-    "demo": "node server.js --rush",
-    "prod": "node server.js --prod",
+    "start": "next start",
+    "demo": "DEMO_RUSH=1 next dev",
+    "prod": "next build && SPLITCHECK_PROD=1 next start",
+    "db:setup": "node scripts/db-setup.js",
+    "telegram": "node scripts/telegram-webhook.js",
     "check-gemini": "node scripts/check-gemini.js",
     "test": "node --test"
   },
@@ -23,7 +25,6 @@
     "next": "^16.5.3",
     "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "ws": "^8.23.4"
+    "react-dom": "^19.3.1"
   }
 }

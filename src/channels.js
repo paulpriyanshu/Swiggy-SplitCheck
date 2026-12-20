@@ -1,7 +1,5 @@
 // Restaurant channels: each outlet can broadcast deals, dishes and news. A post
 // reaches every open room, and is pushed into the chat where someone's taste matches.
-import fs from 'node:fs';
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { CRAVINGS } from './parser.js';
 import { dishFits } from './engine.js';
@@ -13,9 +11,10 @@ const tagsIn = (text) => Object.entries(CRAVINGS).filter(([, [, re]]) => new Reg
 const ART = { chinese: 'noodles', south: 'dosa', north: 'thali', rolls: 'roll', healthy: 'bowl' };
 
 export class Channels {
-  constructor({ provider, rooms, file = null, now = Date.now, db = null }) {
-    Object.assign(this, { provider, rooms, file, now, db }); this.map = new Map();
-    this.seed(); this.load();
+  // `saved` is what `store` was given before: the channels people made, with their outlets.
+  constructor({ provider, rooms, saved = [], store = null, now = Date.now, db = null }) {
+    Object.assign(this, { provider, rooms, store, now, db }); this.map = new Map();
+    this.seed(); this.load(saved);
   }
   seed() {
     const t = this.now(), h = 3600e3;
@@ -32,16 +31,9 @@ export class Channels {
     add('d2', 'Italian, with a terrace.', [{ ago: 7, kind: 'deal', title: 'Flat 30% off pizza nights', text: 'On the full bill when you book a table here.' }]);
     add('d7', 'Kebabs with a view.', [{ ago: 8, kind: 'deal', title: 'Flat 40% off the rooftop', text: 'North Indian grills, best after sunset.' }]);
   }
-  load() {
-    if (!this.file) return;
-    let saved; try { saved = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { return; }
-    for (const c of saved) { this.map.set(c.id, { ...c, followers: new Set(c.followers) }); this.provider.addOutlet(c.outlet); }
-  }
-  save() {
-    if (!this.file) return;
-    const mine = [...this.map.values()].filter((c) => !c.sample).map((c) => ({ ...c, followers: [...c.followers], outlet: this.provider.outlet(c.id) }));
-    try { fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file, JSON.stringify(mine, null, 1)); } catch (e) { console.error('Could not save channels:', e.message); }
-  }
+  load(saved) { for (const c of saved) { this.map.set(c.id, { ...c, followers: new Set(c.followers) }); this.provider.addOutlet(c.outlet); } }
+  /** Hands `store` the channel that changed. Sample channels are never saved. */
+  save(c) { if (this.store && !c.sample) this.store({ ...c, followers: [...c.followers], outlet: this.provider.outlet(c.id) }); }
   get(id) { const c = this.map.get(String(id)); if (!c) throw new UserError('That channel doesn’t exist.'); return c; }
   view(c, who) { const { key, followers, outlet, ...rest } = c; return { ...rest, followers: followers.size, following: !!who && followers.has(who), menu: this.provider.outlet(c.id).menu?.map(({ id, name, price, veg }) => ({ id, name, price, veg })) ?? null }; }
   all(who) { return [...this.map.values()].map((c) => this.view(c, who)).sort((a, b) => (b.posts[0]?.at ?? 0) - (a.posts[0]?.at ?? 0)); }
@@ -59,7 +51,7 @@ export class Channels {
     const id = 'c' + randomUUID().slice(0, 7), key = randomUUID(), art = ART[cuisine] ?? cuisine;
     this.provider.addOutlet({ id, name, cuisines: [CRAVINGS[cuisine][0]], art, rating: null, eta: 30, coupons: [], menu: made });
     const c = { id, key, name, art, about: clean(about, 90), cuisines: [CRAVINGS[cuisine][0]], sample: false, followers: new Set(), posts: [] };
-    this.map.set(id, c); this.save(); this.db?.event(null, null, 'channel-create', { channel: id, name, cuisine, dishes: made.length });
+    this.map.set(id, c); this.save(c); this.db?.event(null, null, 'channel-create', { channel: id, name, cuisine, dishes: made.length });
     return { id, key };
   }
   dish({ name, price, type }, cuisine) {
@@ -83,11 +75,11 @@ export class Channels {
       o.menu = [...o.menu.filter((x) => x.id !== d.id), d]; title = `New: ${d.name}, ₹${d.price}`;
     } else { kind = 'news'; if (!title) throw new UserError('Write a headline.'); }
     const p = { id: randomUUID().slice(0, 8), at: this.now(), kind, title, text, code, tags: tagsIn(`${title} ${text}`) };
-    c.posts.unshift(p); c.posts.length = Math.min(c.posts.length, 30); this.save(); this.db?.event(null, null, 'channel-post', { channel: id, ...p });
+    c.posts.unshift(p); c.posts.length = Math.min(c.posts.length, 30); this.save(c); this.db?.event(null, null, 'channel-post', { channel: id, ...p });
     const reached = [...this.rooms.map.values()].filter((r) => r.announce(c, p)).length;
     return { post: p, reached };
   }
-  follow(id, who, on) { const c = this.get(id); who = clean(who, 40); if (!who) throw new UserError('Try that again.'); if (on) c.followers.add(who); else c.followers.delete(who); this.save(); this.db?.event(null, who, on ? 'channel-follow' : 'channel-unfollow', { channel: id }); return this.view(c, who); }
+  follow(id, who, on) { const c = this.get(id); who = clean(who, 40); if (!who) throw new UserError('Try that again.'); if (on) c.followers.add(who); else c.followers.delete(who); this.save(c); this.db?.event(null, who, on ? 'channel-follow' : 'channel-unfollow', { channel: id }); return this.view(c, who); }
 
   /** Which of these people would care: the place can feed them, and serves what they crave. */
   fans(c, p, members) {

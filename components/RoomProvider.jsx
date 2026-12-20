@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import { useRouter } from 'next/navigation';
 import { store } from '@/lib/store';
 import { memory, whatIDid } from '@/lib/memory';
+import { openLink } from '@/lib/link';
 
 const Ctx = createContext(null);
 export const useRoom = () => useContext(Ctx);
@@ -80,7 +81,7 @@ export default function RoomProvider({ children }) {
       } else dispatch(d);
     };
     const connect = () => {
-      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+      const ws = openLink();
       n.ws = ws;
       ws.onopen = () => {
         n.retry = 0;
@@ -89,7 +90,7 @@ export default function RoomProvider({ children }) {
           send({ type: 'join', code: n.code, token: n.token, name: me?.name ?? store.get('name') ?? '', revive: S && { needs: S.me.needs, group: S.name } });
         }
       };
-      ws.onmessage = (e) => { if (n.ws === ws) receive(JSON.parse(e.data)); };
+      ws.onmessage = (d) => { if (n.ws === ws) receive(d); };
       ws.onclose = () => {
         if (n.ws !== ws) return;
         n.ws = null; if (n.code) setOffline(true);

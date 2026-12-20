@@ -13,7 +13,7 @@ export class Gemini extends Ollama {
     url = process.env.GEMINI_URL || 'https://generativelanguage.googleapis.com/v1beta', file = null, fetchFn = fetch, timeout = 20000 } = {}) {
     super({ url, model, fetchFn, timeout });
     Object.assign(this, { key: key?.trim(), daily, perMinute, file, cloud: true, recent: [], seen: new Map(), pausedTo: 0, dead: null, used: { day: pacific(), count: 0 } });
-    try { const u = JSON.parse(fs.readFileSync(file, 'utf8')); if (Number.isInteger(u.count)) this.used = u; } catch { /* first run */ }
+    try { const u = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, 'utf8')); if (Number.isInteger(u.count)) this.used = u; } catch { /* first run */ }
   }
   today() { if (this.used.day !== pacific()) this.used = { day: pacific(), count: 0 }; return this.used; }
 
@@ -39,11 +39,12 @@ export class Gemini extends Ollama {
     if (this.recent.length >= this.perMinute) throw Object.assign(new Error('minute limit'), { wait: 0 }); // only this reply falls back to basic mode
     if (this.today().count >= this.daily) throw Object.assign(new Error('day limit'), { off: true });
     this.recent.push(now); this.used.count++;
-    if (this.file) try { fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file, JSON.stringify(this.used)); } catch { /* read-only disk */ }
+    if (this.file) try { fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(this.file), { recursive: true }); fs.writeFileSync(/* turbopackIgnore: true */ this.file, JSON.stringify(this.used)); } catch { /* read-only disk */ }
   }
 
   async call(job) {
     this.count();
+    await this.gate?.(); // limits shared with other servers, when there are several
     const system = job.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
     const body = {
       ...(system && { systemInstruction: { parts: [{ text: noUpi(system) }] } }),

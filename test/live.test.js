@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Rooms } from '../src/rooms.js';
 import { Channels } from '../src/channels.js';
-import { Telegram } from '../src/bridges/telegram.js';
-import { makePreview } from '../src/bridges/preview.js';
+import { relay, take } from '../src/bridges/telegram.js';
+import { startPreview } from '../src/bridges/preview.js';
 import { makeSampleProvider } from '../src/providers/sample.js';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -75,30 +75,22 @@ test('a table can be booked by typing a time, but small talk about time books no
 });
 
 test('Telegram: a group chat becomes a room, with vote buttons', async () => {
-  const { rooms } = world(); const sent = []; let queue = [];
-  const reply = (r) => ({ json: async () => ({ ok: true, result: r }) });
-  const bot = new Telegram({ token: 'T', rooms, fetchFn: async (url, o) => {
-    const m = url.split('/').at(-1), b = JSON.parse(o.body);
-    if (m === 'getMe') return reply({ username: 'SplitBot' });
-    if (m === 'getUpdates') { await wait(2); const q = queue; queue = []; return reply(q); }
-    sent.push([m, b]); return reply({});
-  } });
-  await bot.start(); let n = 0;
-  const say = (id, first_name, text) => queue.push({ update_id: ++n, message: { chat: { id: -5 }, from: { id, first_name }, text } });
-  say(1, 'Asha', '/start'); say(1, 'Asha', 'veg 400 tak ghar pe'); say(2, 'Kabir', '@SplitBot non veg 400 tak ghar pe'); await wait(80);
+  const { rooms } = world(), room = rooms.create('telegram'), sent = [], call = async (m, b) => { sent.push([m, b]); return {}; };
+  relay(room, -5, call); let n = 0;
+  const say = (id, first_name, text) => take(room, { update_id: ++n, message: { chat: { id: -5 }, from: { id, first_name }, text } }, call, 'SplitBot');
+  say(1, 'Asha', '/start'); say(1, 'Asha', 'veg 400 tak ghar pe'); say(2, 'Kabir', '@SplitBot non veg 400 tak ghar pe'); await wait(80); await room.outbox;
   assert.match(sent[0][1].text, /I’m SplitCheck/);
   const opts = sent.map(([, b]) => b).find((b) => b.reply_markup); assert.match(opts.text, /1\. .+\n[\s\S]*Reply with a number/);
   const data = opts.reply_markup.inline_keyboard[0][0].callback_data;
-  for (const id of [1, 2]) queue.push({ update_id: ++n, callback_query: { id: 'q' + id, from: { id, first_name: 'x' }, data, message: { chat: { id: -5 } } } });
-  await wait(40); bot.stop();
-  assert.ok(sent.some(([, b]) => /jeet gaya|wins with/.test(b.text ?? ''))); assert.equal(bot.link, 'https://t.me/SplitBot?startgroup=true');
+  for (const id of [1, 2]) take(room, { update_id: ++n, callback_query: { id: 'q' + id, from: { id, first_name: 'x' }, data, message: { chat: { id: -5 } } } }, call);
+  await wait(40); await room.outbox;
+  assert.ok(sent.some(([, b]) => /jeet gaya|wins with/.test(b.text ?? ''))); assert.equal(room.members.size, 2, 'one member per Telegram account');
 });
 
 test('the try-it preview speaks the same text', async () => {
-  const { rooms } = world(); const got = [], ws = { on() {} }, p = makePreview(rooms), reply = (d) => got.push(d.text);
-  p(ws, { type: 'preview' }, reply);
-  for (const [as, text] of [['Aman', 'veg 400 tak'], ['Riya', 'jain 400 tak'], ['Kabir', 'non veg 400 tak']]) p(ws, { type: 'preview-say', as, text }, reply);
-  await wait(40); assert.match(got.join('\n'), /Reply with a number to vote/);
+  const { rooms } = world(), room = rooms.create('preview'); startPreview(room);
+  for (const [as, text] of [['Aman', 'veg 400 tak'], ['Riya', 'jain 400 tak'], ['Kabir', 'non veg 400 tak']]) room.chat([...room.members.values()].find((m) => m.name === as), text);
+  await wait(40); assert.match(room.messages.filter((m) => m.plain).map((m) => m.plain.text).join('\n'), /Reply with a number to vote/);
 });
 
 test('any funky @name calls the bot, but a friend’s name or funny name does not', async () => {

@@ -6,8 +6,13 @@ import { say, list } from './lines.js';
 import { dressUp } from './persona.js';
 import { readMood } from './mood.js';
 import { gather } from './lookup.js';
+import { LIMITS } from './limits.js';
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
+export const newCode = () => Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
+export const validCode = (code) => code.length === 6 && [...code].every((c) => ALPHABET.includes(c));
+// Work that carries on after the call that started it. A server waits for all of it (idle) before saving the room.
+const ASYNC = ['gauge', 'tryPlace', 'listen', 'reply', 'suggest', 'miss', 'recommend', 'settleTie', 'reroute', 'recheck', 'refreshLoad', 'crowd', 'book', 'place'];
 export const STAGES = [['Order accepted', 0], ['Kitchen is cooking', 0.12], ['Rider picked it up', 0.5], ['Almost there', 0.82], ['Delivered', 1]];
 const ASKING = /\?|\b(kya|kaun\w*|kon\w*|kis\w*|kahan|kidhar|kitn[aie]|kab|kyu\w*|kaise|kaisa|kaisi|which|what|where|when|how|why|who|whose|is|are|can|does|do you|tell|batao|bata|suna\w*|joke|compare|better)\b/i;
 const WANTING = /\b(mujhe|chahiye|khaunga|khaungi|lunga|lungi|khana hai|khani hai|i want|i need|i'?ll have|i'?m|my budget is|mera budget \d+)\b/i;
@@ -29,7 +34,12 @@ export class Room {
     this.code = code; this.provider = provider; this.pace = pace;
     this.members = new Map(); this.messages = []; this.proposal = null; this.plan = null;
     this.shown = new Set(); this.autoRan = false; this.run = 0; this.thinking = false; this.touched = Date.now();
+    this.jobs = new Set(); for (const k of ASYNC) { const f = this[k]; this[k] = (...a) => this.track(f.apply(this, a)); }
   }
+  /** One model call from this group's budget. Without budget the agents still answer, from the instant reader. */
+  canAsk() { const [max, secs] = LIMITS.aiPerRoom, now = Date.now(); if (!this.ai || now - this.ai.at > secs * 1000) this.ai = { at: now, n: 0 }; return ++this.ai.n <= max; }
+  track(p) { this.jobs.add(p); const done = () => this.jobs.delete(p); p.then(done, done); return p; }
+  async idle() { while (this.jobs.size) await Promise.allSettled([...this.jobs]); }
 
   // ---- people ----
   join(name, token) {
@@ -102,6 +112,7 @@ export class Room {
   /** Grow or finish a message that is still being written. */
   stream(msg, text, done = false) {
     msg.text = text; if (done) { delete msg.streaming; this.db?.message(this, msg); this.taps.forEach((f) => f(msg)); }
+    this.onChange?.();
     for (const m of this.members.values()) if (!msg.to || msg.to === m.id) this.send(m, { type: 'stream', id: msg.id, text, done });
   }
   note(text) { this.post({ kind: 'note', text }); }
@@ -118,7 +129,7 @@ export class Room {
     return { code: this.code, name: this.name, nick: this.nick, mood: this.mood, news: this.channels?.news([...this.members.values()]) ?? [], me: { id: me.id, needs: me.needs }, people, proposal, plan: this.planView(), thinking: this.thinking, source: this.provider.label,
       model: this.agents.model, cloud: !!this.agents.cloud, crew: Object.entries(ROSTER).map(([id, [name, does]]) => ({ id, name, does, busy: !!this.crew[id]?.busy, ms: this.crew[id]?.ms ?? null })) };
   }
-  push() { this.touched = Date.now(); for (const m of this.members.values()) if (m.sockets.size) this.send(m, { type: 'state', state: this.view(m) }); }
+  push() { this.touched = Date.now(); for (const m of this.members.values()) if (m.sockets.size) this.send(m, { type: 'state', state: this.view(m) }); this.onChange?.(); }
 
   // ---- needs ----
   /** Put back picks from someone's saved copy, without announcing each one. */
@@ -196,7 +207,7 @@ export class Room {
     const unread = leftover(text).length;
     if (intent === 'question' && !unsupported.length) this.reply(m, text);
     else if (intent && intent !== 'mention') this.act(intent, m, text);
-    else if (this.agents.on && !unsupported.length && !aboutOthers(text, others) && worthListening(text) && unread >= (got ? 2 : 1) && this.listening < 3) this.listen(m, text, needs, others, intent);
+    else if (this.agents.on && !unsupported.length && !aboutOthers(text, others) && worthListening(text) && unread >= (got ? 2 : 1) && this.listening < 3 && this.canAsk()) this.listen(m, text, needs, others, intent);
     else if (intent === 'mention' && !got && !unsupported.length) this.reply(m, text);
     this.push();
   }
@@ -263,7 +274,6 @@ export class Room {
     if (!place) throw new UserError('That restaurant isn’t available here.');
     if (!people.length) { this.bot(say('nobody', this.hi), { agent: 'host', re: m }); return this.push(); }
     if (this.proposal?.options.some((o) => o.id === id)) { this.bot(say('already', this.hi, place.name), { agent: 'scout', re: m }); return this.push(); }
-    clearTimeout(this.timer);
     const run = ++this.run, snapshot = people.map((x) => ({ id: x.id, name: x.name, needs: structuredClone(x.needs) }));
     this.thinking = false;
     const res = await this.work('scout', () => findOptions(this.provider, snapshot, { only: id, kind: place.menu ? 'order' : 'dineout' }));
@@ -295,12 +305,19 @@ export class Room {
 
   // ---- delivery tracking (sped up, since nothing is really being cooked) ----
   startTracking(p, eta) {
-    const ms = Math.max(0, 90e3 * this.pace);
-    p.track = { at: Date.now(), ms, eta, stage: 0 };
-    STAGES.slice(1).forEach(([, f], i) => {
-      const t = setTimeout(() => { if (this.plan !== p) return; p.track.stage = i + 1; this.bot(say('stage', this.hi, i, p.option.restaurant.name), { agent: 'dispatcher' }); this.push(); }, ms * f); t.unref?.();
-    });
+    p.track = { at: Date.now(), ms: Math.max(0, 90e3 * this.pace), eta, stage: 0 };
+    this.tick();
   }
+  /** Announce each delivery stage the clock has passed. Whoever looks at the room next brings it up to date. */
+  tick() {
+    const p = this.plan, k = p?.track; if (!k) return false;
+    const f = k.ms ? (Date.now() - k.at) / k.ms : 1, was = k.stage;
+    while (k.stage < STAGES.length - 1 && f >= STAGES[k.stage + 1][1]) { k.stage++; this.bot(say('stage', this.hi, k.stage - 1, p.option.restaurant.name), { agent: 'dispatcher' }); }
+    if (k.stage !== was) this.push();
+    return k.stage !== was;
+  }
+  /** When the next stage is due, or null. */
+  due() { const k = this.plan?.track; return k && k.stage < STAGES.length - 1 ? k.at + k.ms * STAGES[k.stage + 1][1] : null; }
   whereIsIt(m) {
     const { track: k, option: o } = this.plan, left = Math.max(1, Math.round(k.eta * (1 - Math.min(1, (Date.now() - k.at) / (k.ms || 1)))));
     this.bot(k.stage === STAGES.length - 1 ? say('stage', m.hi, 3, o.restaurant.name) : say('where', m.hi, STAGES[k.stage][0], left), { agent: 'dispatcher', re: m });
@@ -340,7 +357,7 @@ export class Room {
       if (before && !info.dishes.length && !info.place && q.split(' ').length <= 7 && /\b(aur|and|what about|wahan|there|it|that|iska|uska|usme|isme|sabse|cheapest|most)\b/i.test(q) && !info.lines.some((l) => l.names.some((n) => n.length > 2 && ` ${q.toLowerCase()} `.includes(` ${n} `)))) info = await gather(this, `${before.q} ${q}`);
     } catch (e) { console.error(e); }
     const onText = (t) => { if (msg) this.stream(msg, t); else msg = this.bot(t, { agent: 'host', re: m, streaming: true }); };
-    if (this.agents.on) { try { out = await this.work('host', () => this.agents.answer(q, { hi: !!m.hi, onText, name: this.nick ?? 'SplitCheck', lines: info?.lines, best: info?.best, before })); } catch { /* answer from the facts instead */ } }
+    if (this.agents.on && this.canAsk()) { try { out = await this.work('host', () => this.agents.answer(q, { hi: !!m.hi, onText, name: this.nick ?? 'SplitCheck', lines: info?.lines, best: info?.best, before })); } catch { /* answer from the facts instead */ } }
     out ??= this.plainAnswer(m, q, info);
     if (this.members.has(m.id)) m.asked = { q, a: out, at: Date.now() };
     if (msg) this.stream(msg, out, true); else this.bot(out, { agent: 'host', re: m });
@@ -359,14 +376,13 @@ export class Room {
 
   // ---- suggestions ----
   schedule() {
-    clearTimeout(this.timer);
-    this.proposal = null; this.shown.clear(); this.run++; this.thinking = false;
+    this.proposal = null; this.shown.clear(); const run = ++this.run; this.thinking = false;
     if (this.plan || this.eaters.length < 2 || this.waiting.length) return;
-    this.timer = setTimeout(() => this.suggest(), 900 * this.pace);
-    this.timer.unref?.();
+    // A newer schedule, search or named place bumps `run`, which cancels this one.
+    this.track(new Promise((r) => setTimeout(r, 900 * this.pace)).then(() => { if (run === this.run) return this.suggest(); }));
   }
   async suggest({ more = false, by } = {}) {
-    clearTimeout(this.timer);
+    this.run++;
     if (this.plan) return this.bot(say('lockedSearch', this.hi), { re: by });
     const people = this.eaters;
     if (!people.length) return this.bot(say('nobody', this.hi), { agent: 'host', re: by });
@@ -432,7 +448,7 @@ export class Room {
   }
   async choose(role, options, sheet, best) {
     let pick = null;
-    if (this.agents.on) { try { pick = await this.work(role, () => this.agents.choose(role, sheet, { hi: this.hi, best })); } catch { /* fall back to the score */ } }
+    if (this.agents.on && this.canAsk()) { try { pick = await this.work(role, () => this.agents.choose(role, sheet, { hi: this.hi, best })); } catch { /* fall back to the score */ } }
     const o = options.find((x) => x.id === pick?.id) ?? [...options].sort((a, b) => b.met.length - a.met.length || b.score - a.score)[0];
     return { o, why: pick?.why };
   }
@@ -631,17 +647,17 @@ export class Rooms {
   constructor(provider, opts) { this.map = new Map(); this.provider = provider; this.opts = opts; }
   create(host = null) {
     if (this.map.size >= 2000) throw new UserError('Too many rooms are open right now. Try again later.');
-    let code; do code = Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join(''); while (this.map.has(code));
+    let code; do code = newCode(); while (this.map.has(code));
     const room = new Room(code, this.provider, { ...this.opts, host }); this.map.set(code, room); return room;
   }
   /** Rooms live in memory, so a restart empties the server. The first person back reopens theirs under the same code. */
   revive(code, group) {
-    code = String(code ?? '').toUpperCase(); if (code.length !== 6 || [...code].some((c) => !ALPHABET.includes(c)) || this.map.size >= 2000) return null;
+    code = String(code ?? '').toUpperCase(); if (!validCode(code) || this.map.size >= 2000) return null;
     const room = new Room(code, this.provider, this.opts); room.revived = cleanName(group) || 'Our group'; this.map.set(code, room); return room;
   }
   get(code) { return this.map.get(String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')); }
   refreshLoads() { for (const r of this.map.values()) if ([...r.members.values()].some((m) => m.sockets.size)) r.refreshLoad().catch(console.error); }
   sweep(maxIdle = 12 * 3600e3) {
-    for (const [c, r] of this.map) if (Date.now() - r.touched > maxIdle && (r.host || ![...r.members.values()].some((m) => m.sockets.size))) { clearTimeout(r.timer); this.map.delete(c); }
+    for (const [c, r] of this.map) if (Date.now() - r.touched > maxIdle && (r.host || ![...r.members.values()].some((m) => m.sockets.size))) this.map.delete(c);
   }
 }

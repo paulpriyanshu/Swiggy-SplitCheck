@@ -2,10 +2,10 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Agents } from '../src/agents/index.js';
-import { loadKeys, pickModel } from '../src/agents/pick.js';
+import { pickModel } from '../src/agents/pick.js';
 
 const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-loadKeys(here);
+try { process.loadEnvFile(path.join(here, '.env.local')); } catch { /* no such file */ }
 const llm = pickModel({ prod: true, dir: here });
 await llm.check();
 if (!llm.on) { console.log(`Not ready. ${llm.problem}`); process.exit(1); }

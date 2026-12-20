@@ -14,13 +14,16 @@ export default function TryIt() {
   useEffect(() => {
     if (new URLSearchParams(location.search).get('app') === 'telegram') setApp('telegram');
     fetch('/api/links').then((r) => r.json()).then((d) => setLink(d.telegram)).catch(() => {});
-    const s = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`); ws.current = s; setLog([]);
-    s.onopen = () => { setOn(true); s.send(JSON.stringify({ type: 'preview' })); }; s.onclose = () => { if (ws.current === s) setOn(false); };
-    s.onmessage = (e) => { const d = JSON.parse(e.data); if (d.type === 'text') setLog((l) => [...l, d]); };
-    return () => { ws.current = null; s.close(); };
+    // Checks in every 1.5 seconds for what the agents said. Each reply has an id, so none shows twice.
+    const s = { code: null, seen: new Set(), timer: null, done: false }; ws.current = s; setLog([]);
+    const add = (lines) => { const fresh = lines.filter((x) => !s.seen.has(x.id)); fresh.forEach((x) => s.seen.add(x.id)); if (fresh.length) setLog((l) => [...l, ...fresh]); };
+    s.call = (d) => fetch('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...d, code: s.code }) }).then((r) => r.json()).then((r) => { if (!s.done) add(r.lines ?? []); return r; });
+    const loop = () => { if (s.done) return; s.call({ type: 'preview-poll' }).catch(() => {}).finally(() => { if (!s.done) s.timer = setTimeout(loop, 1500); }); };
+    s.call({ type: 'preview' }).then((r) => { s.code = r.code; setOn(true); s.timer = setTimeout(loop, 1500); }).catch(() => setOn(false));
+    return () => { s.done = true; clearTimeout(s.timer); ws.current = null; };
   }, []);
   useEffect(() => { box.current.scrollTop = box.current.scrollHeight; }, [log]);
-  const say = (who, t) => { if (!t.trim() || !on) return; ws.current.send(JSON.stringify({ type: 'preview-say', as: who, text: t })); setLog((l) => [...l, { me: who, text: t }]); };
+  const say = (who, t) => { if (!t.trim() || !on) return; ws.current.call({ type: 'preview-say', as: who, text: t }).catch(() => {}); setLog((l) => [...l, { me: who, text: t }]); };
   const next = SCRIPT[step], ready = on && (!next?.[2] || log.some((m) => !m.me && next[2].test(m.text)));
   return (
     <Site><div className="try"><div className="pitch"><h1>The agent lives where you already chat</h1>
@@ -28,7 +31,7 @@ export default function TryIt() {
       <div className="tabs" role="group" aria-label="App">{[['whatsapp', 'WhatsApp'], ['telegram', 'Telegram']].map(([k, t]) => <button key={k} aria-pressed={app === k} onClick={() => setApp(k)}>{t}</button>)}</div>
       {app === 'whatsapp' ? <><h2>WhatsApp</h2><p>This is a working preview. A real WhatsApp number needs an approved WhatsApp Business account, which a company like Swiggy already has.</p></>
         : link ? <><h2>Telegram is live</h2><p>The bot is running now. Add it to a group and start chatting.</p><a className="btn" href={link} target="_blank" rel="noopener noreferrer">Add to a Telegram group</a></>
-          : <><h2>Telegram</h2><p>This is a working preview. The real bot is already built, and needs one setting:</p><ol><li>In Telegram, message <b>@BotFather</b>, send <b>/newbot</b> and copy the token.</li><li>Send <b>/setprivacy</b> and choose Disable, so the bot can read group messages.</li><li>Start the app with <code>TELEGRAM_BOT_TOKEN=your-token npm start</code></li></ol></>}
+          : <><h2>Telegram</h2><p>This is a working preview. The real bot is already built, and needs a few settings:</p><ol><li>In Telegram, message <b>@BotFather</b>, send <b>/newbot</b> and copy the token.</li><li>Send <b>/setprivacy</b> and choose Disable, so the bot can read group messages.</li><li>Add <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_WEBHOOK_SECRET</code> to the host’s settings, then run <code>npm run telegram -- https://your.app</code></li></ol></>}
       <p className="hint">You play all three friends here. The answers come from the same agents as the website.</p></div>
       <div className={'phone-chat ' + app}><div className="bar2"><span className="pic"><ChatIcon app={app} /></span><div><b>Friday dinner</b><small>Aman, Riya, Kabir, SplitCheck</small></div><em>Preview</em></div>
         <div className="lines2" ref={box} role="log" tabIndex={0}>{log.map((m, i) => <div key={i} className={m.me ? 'b me' : 'b'}><b style={{ color: m.me ? PEOPLE[m.me] : '#c23c00' }}>{m.me ?? `SplitCheck ${m.from === 'SplitCheck' ? '' : m.from}`}</b>{m.text}</div>)}</div>

@@ -19,8 +19,8 @@ async function gemini(reply, o = {}) {
 const hi = [{ role: 'system', content: 'Be brief' }, { role: 'user', content: 'hi' }];
 
 test('Gemini is only for production, even when a key is set', () => {
-  assert.equal(isProd(['node', 'server.js'], {}), false); assert.equal(isProd(['node', 'server.js', '--rush'], { GEMINI_API_KEY: 'x' }), false);
-  assert.equal(isProd(['--prod'], {}), true); assert.equal(isProd([], { NODE_ENV: 'production' }), true); assert.equal(isProd(['--dev'], { NODE_ENV: 'production' }), false);
+  assert.equal(isProd({}), false); assert.equal(isProd({ GEMINI_API_KEY: 'x', NODE_ENV: 'production' }), false);
+  assert.equal(isProd({ VERCEL: '1' }), true); assert.equal(isProd({ SPLITCHECK_PROD: '1' }), true);
   const local = pickModel({ prod: false }); assert.ok(local instanceof Ollama && !local.cloud); assert.ok(pickModel({ prod: true }).cloud);
 });
 
