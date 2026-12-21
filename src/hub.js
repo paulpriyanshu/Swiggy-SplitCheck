@@ -13,6 +13,8 @@ import { present, WELCOME } from './bridges/text.js';
 import { listen, startPreview } from './bridges/preview.js';
 import { relay, take, telegramApi } from './bridges/telegram.js';
 import { LIMITS } from './limits.js';
+import { joinPlan, openTables, poolNews, slotTime, syncHost } from './pool.js';
+import { BOT } from '../lib/constants.js';
 
 export const provider = makeSampleProvider({ demoRush: process.env.DEMO_RUSH === '1' });
 const llm = pickModel({ prod: isProd() }), agents = new Agents(llm);
@@ -71,8 +73,15 @@ async function load(s, mine) {
   const live = s.host ? null : await here(s.code); // people in Telegram and the preview are always here
   r.members = new Map(s.members.map((m) => [m.id, { ...m, sockets: new Set(!live || live.has(m.id) ? [present()] : []) }]));
   if (mine) { r.thinking = false; r.crew = {}; if (r.plan) delete r.plan.busy; }
+  await poolRows(r);
   if (s.host === 'preview') listen(r);
   return r;
+}
+/** The shared table this room is at (booked or joined), and tables it could join. Not saved with the room: read fresh each time. */
+async function poolRows(r) {
+  const p = r.plan, host = p?.pool ? r.code : p?.pooled;
+  if (host) [r.poolRow] = await sql`select * from pools where host_code = ${host}`;
+  if (!p?.ref && r.eaters.some((m) => m.needs.mode !== 'order')) r.tables = openTables(await sql`select * from pools where open and at > now() order by at limit 50`, r);
 }
 /** A new, empty room. Returns its code, or null if the code is taken. */
 async function open(host = null, code = newCode(), revived = null) {
@@ -105,6 +114,7 @@ function catchUp(r) {
   const now = [...r.members.values()].filter((m) => m.sockets.size).map((m) => m.id), gone = (r.online ?? []).filter((id) => !now.includes(id) && r.members.has(id));
   r.online = now;
   r.tick();
+  if (syncHost(r, r.poolRow)) r.push(); // a group joined our shared table
   if (gone.length) { // what used to happen when a socket closed
     r.tally();
     if (gone.some((id) => !r.ready(r.members.get(id))) && !r.plan && !r.proposal && !r.thinking) r.schedule();
@@ -115,7 +125,7 @@ function catchUp(r) {
 /** Has anything changed that only a locked load would notice? */
 function stale(r) {
   const now = [...r.members.values()].filter((m) => m.sockets.size).map((m) => m.id).sort().join(), due = r.due();
-  return now !== [...(r.online ?? [])].sort().join() || (due !== null && due <= Date.now()) || (!!now && (r.proposal || (r.plan && !r.plan.ref)) && Date.now() - (r.loadsAt ?? 0) > 30e3);
+  return now !== [...(r.online ?? [])].sort().join() || poolNews(r, r.poolRow) || (due !== null && due <= Date.now()) || (!!now && (r.proposal || (r.plan && !r.plan.ref)) && Date.now() - (r.loadsAt ?? 0) > 30e3);
 }
 
 /**
@@ -172,6 +182,34 @@ const ACTIONS = {
   paid: (r, m, d) => r.markPaid(m, d.id, d.upi),
   remove: (r, m, d) => r.removeOffline(m, d.id),
   leave: (r, m) => r.leave(m.id),
+  // Shared tables: the booking group opens or closes its free seats; any group that fits joins them in one tap.
+  share: async (r, m, d) => {
+    const p = r.needPlan('dineout');
+    if (!p.ref) throw new UserError('Book the table first.');
+    if (p.pooled) throw new UserError('This is another group’s table, so only they can share it.');
+    if (!p.people.some((x) => x.id === m.id)) throw new UserError('Only people at this table can share it.');
+    const free = (p.slot.table ?? 0) - p.people.length;
+    if (d.open && free < 1) throw new UserError('Your table has no free seats.');
+    await sql`delete from pools where host_code = ${r.code} and ref <> ${p.ref}`; // an older meal's table
+    [r.poolRow] = await sql`insert into pools (host_code, ref, place, option, slot, at, table_size, fee, host_group, host_count, open)
+      values (${r.code}, ${p.ref}, ${p.option.restaurant.name}, ${p.option}, ${p.slot}, ${slotTime(p.slot)}, ${p.slot.table}, ${p.slot.fee}, ${r.name}, ${p.people.length}, ${!!d.open})
+      on conflict (host_code) do update set open = excluded.open returning *`;
+    p.pool = true;
+    r.note(d.open ? `${m.name} let other groups share the ${free} free seat${free > 1 ? 's' : ''}. Anyone who fits can join, and the booking gets cheaper for everyone.` : `${m.name} stopped sharing the table`);
+  },
+  joinTable: async (r, m, d) => {
+    if (r.plan?.ref) throw new UserError('Your group already has a booking.');
+    const n = r.eaters.length; if (!n) throw new UserError('Set your budget and diet first.');
+    const [row] = await sql`select * from pools where host_code = ${String(d.host ?? '')}`;
+    if (!row || !openTables([row], r).length) throw new UserError('That table is full, or no longer shared.');
+    // Checked again in the update itself, so two groups can't take the same last seats.
+    const [got] = await sql`update pools set guests = guests || ${JSON.stringify([{ code: r.code, group: r.name, count: n }])}::jsonb
+      where host_code = ${row.host_code} and open and at > now() and not guests @> ${JSON.stringify([{ code: r.code }])}::jsonb
+        and table_size - host_count - (select coalesce(sum((x->>'count')::int), 0) from jsonb_array_elements(guests) x) >= ${n} returning *`;
+    if (!got) throw new UserError('Another group just took those seats.');
+    if (r.plan) r.note(`${m.name} picked a shared table instead`);
+    joinPlan(r, got); r.poolRow = got; r.tables = [];
+  },
 };
 const log = (code, id, d) => { if (d.type !== 'chat' && d.type !== 'swaps' && d.type !== 'poll') { const { type, token, upi, revive, ...data } = d; D().event(code, id, type, data); } }; // keys and UPI IDs stay out
 const NO_ROOM = { frames: [{ type: 'no-room', text: 'No room has that code. Check it with whoever shared it, or start a new room.' }] };
@@ -235,10 +273,10 @@ const lines = (r) => r.messages.filter((m) => m.plain).map((m) => ({ id: m.id, .
 /** { type: 'preview' } starts a chat; { type: 'preview-say', code, as, text } speaks; { type: 'preview-poll', code } reads. */
 export async function preview(d, later, ip = 'local') {
   if (d.type === 'preview') {
-    try { await mayOpen(ip, 'newPreview'); } catch { return { lines: [{ id: 'slow', from: 'SplitCheck', text: 'Too many previews from your network right now. Try again in a while.' }] }; }
+    try { await mayOpen(ip, 'newPreview'); } catch { return { lines: [{ id: 'slow', from: BOT, text: 'Too many previews from your network right now. Try again in a while.' }] }; }
     const code = await openNew('preview');
     await withRoom(code, (r) => startPreview(r), later);
-    return { code, lines: [{ id: 'hi', from: 'SplitCheck', text: WELCOME }] };
+    return { code, lines: [{ id: 'hi', from: BOT, text: WELCOME }] };
   }
   const code = String(d.code ?? '').toUpperCase(), [row] = await sql`select state from rooms where code = ${code}`;
   if (row?.state?.host !== 'preview') return { lines: [] };

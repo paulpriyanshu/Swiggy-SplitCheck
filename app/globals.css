@@ -381,3 +381,14 @@ dialog .btn{margin-top:10px}dialog .link{margin-top:14px}
 .dishlist b{font-weight:900;font-variant-numeric:tabular-nums}.dishlist .btn{grid-column:2/4;justify-self:start;min-height:36px;padding:0 14px;font-size:15px}
 /* next meal, above the message box */
 .nextbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 16px 8px;padding:10px 12px 10px 16px;border-radius:16px;background:#e7f5ee;color:var(--green);font-weight:800}
+/* suggestion chips above the message box */
+.nextsteps{display:flex;gap:8px;overflow-x:auto;padding:8px clamp(12px,3vw,40px);scrollbar-width:none;background:#fff;border-top:1px solid var(--line)}
+.nextsteps::-webkit-scrollbar{display:none}
+.nextsteps button{flex:none;white-space:nowrap;min-height:36px;padding:0 14px;border-radius:18px;border:1.5px solid #ffc4a8;background:var(--wash);color:var(--orange-ink);font-weight:800;font-size:15px}
+.nextsteps button:hover{border-color:var(--orange)}.nextsteps button:focus-visible{outline:3px solid #ffd9c7;outline-offset:1px}
+/* shared tables to join, above the message box */
+.shared{margin:0 16px 8px;padding:12px 14px;border-radius:16px;background:#fff;border:1.5px solid #ffc4a8}
+.shared h3{font-size:16px;font-weight:900;margin-bottom:8px}.shared ul{display:grid;gap:10px}
+.shared li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 14px;align-items:center}
+.shared small{display:block;color:var(--ink-2);font-size:14px}.shared .price{text-align:right}.shared .price b{font-weight:900;font-variant-numeric:tabular-nums}
+@media (max-width:560px){.shared li{grid-template-columns:minmax(0,1fr) auto}.shared .btn{grid-column:1/-1}}

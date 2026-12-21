@@ -79,7 +79,7 @@ test('Telegram: a group chat becomes a room, with vote buttons', async () => {
   relay(room, -5, call); let n = 0;
   const say = (id, first_name, text) => take(room, { update_id: ++n, message: { chat: { id: -5 }, from: { id, first_name }, text } }, call, 'SplitBot');
   say(1, 'Asha', '/start'); say(1, 'Asha', 'veg 400 tak ghar pe'); say(2, 'Kabir', '@SplitBot non veg 400 tak ghar pe'); await wait(80); await room.outbox;
-  assert.match(sent[0][1].text, /I’m SplitCheck/);
+  assert.match(sent[0][1].text, /I’m Chotu/);
   const opts = sent.map(([, b]) => b).find((b) => b.reply_markup); assert.match(opts.text, /1\. .+\n[\s\S]*Reply with a number/);
   const data = opts.reply_markup.inline_keyboard[0][0].callback_data;
   for (const id of [1, 2]) take(room, { update_id: ++n, callback_query: { id: 'q' + id, from: { id, first_name: 'x' }, data, message: { chat: { id: -5 } } } }, call);
@@ -96,12 +96,12 @@ test('the try-it preview speaks the same text', async () => {
 test('any funky @name calls the bot, but a friend’s name or funny name does not', async () => {
   const { room, people: [a, b], last } = world('Asha', 'Kabir');
   room.chat(a, 'pizza khana hai, 300 tak, veg'); await wait(5);
-  assert.deepEqual(room.hear('@BhukkadBaba kya haal'), { heard: '@split kya haal', called: true, friend: false }); assert.equal(room.nick, 'BhukkadBaba');
+  assert.deepEqual(room.hear('@BhukkadBaba kya haal'), { heard: '@split kya haal', called: true, friend: false }); assert.equal(room.nick, null, 'any @name reaches Chotu, and the name stays Chotu');
   assert.deepEqual(room.hear(`@${a.persona.name} kaha ho`), { heard: 'Asha kaha ho', called: false, friend: true });
   assert.deepEqual(room.hear('@kabir aaja'), { heard: 'Kabir aaja', called: false, friend: true });
   assert.equal(room.hear('pay karo asha@okbank').called, false); assert.equal(room.hear('@everyone jaldi bolo').called, false);
   const n = room.messages.length; room.chat(a, '@Kabir tu kya khayega?'); await wait(15); assert.equal(room.messages.length, n + 1, 'the bot stays out of it');
-  room.chat(b, '@छोटू'); assert.match(last(), /here|bolo/); assert.equal(room.messages.at(-1).nick, 'छोटू');
+  room.chat(b, '@छोटू'); assert.match(last(), /here|bolo/); assert.equal(room.messages.at(-1).nick, undefined);
 });
 test('questions are answered from real menus and people, and never change anyone’s picks', async () => {
   const { room, people: [a, b], last } = world('Asha', 'Kabir');

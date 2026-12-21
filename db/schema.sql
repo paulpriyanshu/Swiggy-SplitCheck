@@ -76,3 +76,22 @@ create table if not exists limits (
   until  timestamptz not null,
   n      integer not null
 );
+
+-- Shared tables. A group that booked a table with free seats can allow sharing; any group that fits can then join.
+-- The joining room changes at once; the booking room reads its row on its next check-in, so rooms never wait for each other.
+create table if not exists pools (
+  host_code   text primary key references rooms(code) on delete cascade,
+  ref         text not null,
+  place       text not null,
+  option      jsonb not null,           -- the restaurant, as the booking group has it
+  slot        jsonb not null,           -- day, time, table size, fee
+  at          timestamptz not null,     -- when the table is booked for
+  table_size  integer not null,
+  fee         integer not null,         -- the whole table's booking fee
+  host_group  text,
+  host_count  integer not null,
+  open        boolean not null default true,
+  guests      jsonb not null default '[]'      -- [{ code, group, count }]
+);
+alter table pools drop column if exists asks;
+alter table pools drop column if exists declined;

@@ -64,6 +64,23 @@ export function ProposalCards() {
 }
 
 const Step = ({ title, children }) => <section className="step"><h4>{title}</h4>{children}</section>;
+const seats = (n) => `${n} seat${n === 1 ? '' : 's'}`;
+
+/** The booking fee is per seat. Share the empty ones with another group and everyone's share goes down. */
+function ShareTable() {
+  const { S, send } = useRoom(), p = S.plan, pool = S.pool, n = p.people.length;
+  if (p.pooled) return <Step title="Shared table"><p className="sub">You’re at {pool?.hostGroup ?? 'another group'}’s table for {pool?.table ?? p.slot.table}{pool ? `, ${pool.seated} seated` : ''}. Booking {rs(pool?.each ?? p.slot.fee)} each.</p></Step>;
+  const table = p.slot.table, total = p.slot.fee, seated = pool?.seated ?? n, each = pool?.each ?? Math.ceil(total / n), free = pool?.free ?? table - n, open = !!pool?.open;
+  if (free < 1 && !pool?.guests.length) return null;
+  return (
+    <Step title={pool?.guests.length ? 'Shared table' : 'Share your table?'}>
+      <p className="sub">Table for {table}, {seated} seated. Booking {rs(total)}, so <b>{rs(each)} each</b>.</p>
+      {pool?.guests.length > 0 && <ul className="owed">{pool.guests.map((g) => <li key={g.group}><span>{g.group}</span><b>{g.count === 1 ? '1 person' : `${g.count} people`}</b></li>)}</ul>}
+      {free > 0 && <p className="sub">{open ? `${seats(free)} open. Any group that fits can join, and each person who does brings everyone’s share down.` : `Let another group take the ${seats(free)}: when the table is full, it’s ${rs(Math.ceil(total / table))} each.`}</p>}
+      {(free > 0 || open) && <div className="acts"><button className={open ? 'btn quiet' : 'btn'} onClick={() => send({ type: 'share', open: !open })}>{open ? 'Stop sharing' : `Share ${seats(free)}`}</button></div>}
+    </Step>
+  );
+}
 
 export function PlanCard() {
   const { S, send } = useRoom(), person = usePerson();
@@ -77,8 +94,9 @@ export function PlanCard() {
     <article className="place plan"><Photo o={o} /><div className="body"><Facts o={o} />{!p.ref && <Crowd option={o} />}
       {p.alt && !p.ref && <Alternative plan={p} inPlan={inPlan} />}
       {order && <><Lines o={o} /><Bill b={o.bill} /></>}
-      {!order && !p.ref && <Step title="Pick a time"><p className="sub">{o.slots[0].day}, table for {p.people.length}</p><div className="slots">{o.slots.map((s) => <button key={s.id} className={'slot ' + s.level} disabled={!inPlan} onClick={() => send({ type: 'book', slot: s.id })}>{s.time}<small>{LEVEL[s.level]}</small></button>)}</div></Step>}
+      {!order && !p.ref && <Step title="Pick a time"><p className="sub">{o.slots[0].day}, {p.people.length} of you{o.slots[0].table ? `, at a table for ${o.slots[0].table}. Booking ₹${o.slots[0].fee}, ₹${Math.ceil(o.slots[0].fee / p.people.length)} each` : ''}</p><div className="slots">{o.slots.map((s) => <button key={s.id} className={'slot ' + s.level} disabled={!inPlan} onClick={() => send({ type: 'book', slot: s.id })}>{s.time}<small>{LEVEL[s.level]}</small></button>)}</div></Step>}
       {!order && p.ref && <p className="done">{p.slot.day} at {p.slot.time}, table for {p.people.length}. Demo booking {p.ref}.</p>}
+      {!order && p.ref && p.slot.fee > 0 && inPlan && <ShareTable />}
       {(order || p.ref) && !p.payer && inPlan && (
         <Step title={order ? 'Who’s paying for the order?' : 'After the meal, who paid?'}><form className="payform" onSubmit={pay}>
           {!order && <label>Bill total in rupees<input value={total} onChange={(e) => setTotal(e.target.value)} inputMode="numeric" placeholder={String(o.total)} /></label>}

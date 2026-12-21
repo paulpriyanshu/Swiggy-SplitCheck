@@ -39,22 +39,21 @@ Nothing is kept in a server's memory, so it runs on serverless hosts:
 
 Set `DATABASE_URL` and `GEMINI_API_KEY` in the project's environment variables, and run `npm run db:setup` once against that database.
 
-## The agents
+## The agent: Chotu
 
-| Agent | Job | Runs on |
+People see one agent, **Chotu**. Call it with `@Chotu` (any other `@name` that isn't someone in the group reaches it too). Behind the name, Chotu works in steps:
+
+| Step | What happens | Runs on |
 |---|---|---|
-| Listener | Turns chat into needs, in English or Hinglish | Instant reader first; Gemma when the phrasing is unusual |
-| Scout | Checks every menu, coupon and table against diets and budgets, and works out each share | Code only |
-| Matchmaker | Picks the best match from Scout's list and says why | Gemma |
-| Dispatcher | Watches the rush at each outlet, warns the group and offers a faster place | Code only |
-| Mediator | Suggests a fair winner when votes tie, and a way out when nothing fits | Gemma for ties; code for budgets |
-| Host | Answers questions such as "ye coupon kaise lagta hai?" | Gemma |
+| Reading the chat | Turns messages into each person's needs, in English or Hinglish | Instant reader first; the model when the phrasing is unusual |
+| Searching | Checks every menu, coupon and table against diets and budgets, and works out each share | Code only |
+| Picking | Chooses the best match and says why | The model |
+| Settling | Suggests a fair winner when votes tie, and a way out when nothing fits | The model for ties; code for budgets |
+| Watching the rush | Warns about long waits, offers a faster place, tracks the order | Code only |
+| Deals | Brings in restaurant posts that match someone's taste | Code only |
+| Answering | Answers questions, with dish cards for food questions | The model, with facts from the menus |
 
-Gemma understands, chooses and explains. It never decides a diet, a budget or an amount, because a 4B model makes mistakes with those. Every answer is checked: needs must appear in the person's own message, and reasons can't contain a wrong number or an untrue "fastest" or "top rated". If a check fails, the bot falls back to a plain factual line.
-
-Every bot message starts with who it is for: `@name` for a reply, `@everyone` for group news. Host answers stream live from the model. Matchmaker and Mediator lines are checked in full first, then written out, so a wrong claim is never shown.
-
-Gemma answers one request at a time, in the background, so the chat never waits for it. Each agent's last response time is shown in the sidebar.
+The model understands, chooses and explains. It never decides a diet, a budget or an amount. Every answer is checked: needs must appear in the person's own message, and reasons can't contain a wrong number or an untrue "fastest" or "top rated". If a check fails, Chotu falls back to a plain factual line.
 
 ## The group, live
 

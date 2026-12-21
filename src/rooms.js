@@ -7,6 +7,8 @@ import { dressUp } from './persona.js';
 import { readMood } from './mood.js';
 import { gather } from './lookup.js';
 import { LIMITS } from './limits.js';
+import { BOT } from '../lib/constants.js';
+import { poolView } from './pool.js';
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 export const newCode = () => Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
@@ -110,7 +112,6 @@ export class Room {
   /** `re` is the person being answered. Without it, the message is for the whole group. */
   bot(text, { re, ...extra } = {}) {
     re ??= this.members.size === 1 ? [...this.members.values()][0] : null;
-    if (this.nick && (!extra.agent || extra.agent === 'host')) extra.nick = this.nick;
     return this.post({ kind: 'bot', text, mention: re ? { id: re.id, name: re.name } : { id: 'all', name: 'everyone' }, ...extra });
   }
   /** Grow or finish a message that is still being written. */
@@ -130,7 +131,7 @@ export class Room {
     });
     const p = this.proposal;
     const proposal = p && { id: p.id, votes: p.votes, needed: this.majority(), eaters: p.eaters, pick: p.pick ?? null, options: p.options.map(({ menu, coupons, fees, score, calmScore, ...o }) => o) };
-    return { code: this.code, name: this.name, nick: this.nick, mood: this.mood, news: this.channels?.news([...this.members.values()]) ?? [], me: { id: me.id, needs: me.needs }, people, proposal, plan: this.planView(), thinking: this.thinking, source: this.provider.label,
+    return { code: this.code, name: this.name, nick: this.nick, mood: this.mood, news: this.channels?.news([...this.members.values()]) ?? [], me: { id: me.id, needs: me.needs }, people, proposal, plan: this.planView(), pool: this.poolRow ? poolView(this.poolRow, this.code) : null, tables: this.tables ?? [], thinking: this.thinking, source: this.provider.label,
       model: this.agents.model, cloud: !!this.agents.cloud, crew: Object.entries(ROSTER).map(([id, [name, does]]) => ({ id, name, does, busy: !!this.crew[id]?.busy, ms: this.crew[id]?.ms ?? null })) };
   }
   push() { this.touched = Date.now(); for (const m of this.members.values()) if (m.sockets.size) this.send(m, { type: 'state', state: this.view(m) }); this.onChange?.(); }
@@ -229,7 +230,6 @@ export class Room {
       if (/^(everyone|all|sab|sabhi|here)$/i.test(word)) return part;
       if (this.host === 'telegram' && word !== 'split') return '@' + part; // there, @names are real accounts
       called = true;
-      if (!/^(split|splitcheck|swiggy|bot)$/i.test(word) && !(word.toLowerCase() in ROSTER)) this.nick = word.slice(0, 20);
       return '@split' + part.slice(word.length);
     }).join('');
     return { heard, called, friend };
@@ -395,7 +395,7 @@ export class Room {
     // The dishes the answer is about, as cards: where each one is, and a button to check that place for the group.
     const dishes = info?.dishes.length && !info.place ? { dishes: info.dishes.slice(0, 4).map((d) => ({ id: d.id, name: d.name, price: d.price, veg: d.veg, art: ART[d.tags[0]] ?? d.tags[0] ?? 'thali', at: d.at, place: d.atId })) } : {};
     const onText = (t) => { if (msg) this.stream(msg, t); else msg = this.bot(t, { agent: 'host', re: m, streaming: true, ...dishes }); };
-    if (this.agents.on && this.canAsk()) { try { out = await this.work('host', () => this.agents.answer(q, { hi: !!m.hi, onText, name: this.nick ?? 'SplitCheck', lines: info?.lines, best: info?.best, before })); } catch { /* answer from the facts instead */ } }
+    if (this.agents.on && this.canAsk()) { try { out = await this.work('host', () => this.agents.answer(q, { hi: !!m.hi, onText, name: BOT, lines: info?.lines, best: info?.best, before })); } catch { /* answer from the facts instead */ } }
     out ??= this.plainAnswer(m, q, info);
     if (this.members.has(m.id)) m.asked = { q, a: out, at: Date.now() };
     if (msg) this.stream(msg, out, true); else this.bot(out, { agent: 'host', re: m, ...dishes });
@@ -633,7 +633,8 @@ export class Room {
     const slot = p.option.slots.find((s) => s.id === slotId); if (!slot) throw new UserError('Pick one of the listed times.');
     p.busy = true;
     try { const { ref } = await this.provider.book_table(); p.slot = slot; p.ref = ref; delete p.alt; } finally { delete p.busy; }
-    this.bot(`Demo booking made: ${p.option.restaurant.name}, ${slot.day.toLowerCase()} at ${slot.time}, table for ${p.people.length}.${slot.level === 'calm' ? '' : ` It’s ${slot.level === 'rush' ? 'packed' : 'busy'} then, so food may take about ${slot.extra} minutes longer.`} After the meal, whoever pays enters the bill and I’ll split it.`);
+    const free = (slot.table ?? p.people.length) - p.people.length, fee = slot.fee ? ` Booking fee ₹${slot.fee}, ₹${Math.ceil(slot.fee / p.people.length)} each${free > 0 ? `. The table seats ${slot.table}: share the ${free} free seat${free > 1 ? 's' : ''} with another group and it drops` : ''}.` : '';
+    this.bot(`Demo booking made: ${p.option.restaurant.name}, ${slot.day.toLowerCase()} at ${slot.time}, table for ${p.people.length}.${fee}${slot.level === 'calm' ? '' : ` It’s ${slot.level === 'rush' ? 'packed' : 'busy'} then, so food may take about ${slot.extra} minutes longer.`} After the meal, whoever pays enters the bill and I’ll split it.`);
     this.push();
   }
   pay(m, { upi, total }) {

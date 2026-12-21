@@ -1,8 +1,8 @@
+import { BOT } from '../../lib/constants.js';
 // Lets the same agents run in any chat app that only has plain text: Telegram now,
 // WhatsApp or others later. People type; numbers are votes; everything else is said.
 const rs = (n) => '₹' + n.toLocaleString('en-IN');
 const LEVEL = { calm: 'not busy', busy: 'busy', rush: 'very busy' };
-const NAMES = { listener: 'Listener', scout: 'Scout', matchmaker: 'Matchmaker', mediator: 'Mediator', dispatcher: 'Dispatcher', announcer: 'Announcer', host: 'Host' };
 
 export function optionText(o, i, nameOf) {
   const r = o.restaurant, head = `${i + 1}. ${r.name}${r.rating ? ` (${r.rating})` : ''}`;
@@ -24,8 +24,8 @@ export function toText(room, m) {
   }
   if (m.agent === 'dispatcher' && room.plan?.alt && !room.plan.ref) out.push('Reply “switch” to vote for it.');
   if (m.deal) out.push(`${m.deal.text} Say “${m.deal.name}” to check it for the group.`);
-  return { from: m.nick ?? NAMES[m.agent] ?? 'SplitCheck', text: out.join('\n\n') };
+  return { from: BOT, text: out.join('\n\n') };
 }
 
-export const WELCOME = 'Hi, I’m SplitCheck. I find food that fits everyone here. Each of you, tell me your diet, budget and craving, like “veg, 300 tak, biryani khani hai”. I’ll do the rest.';
+export const WELCOME = `Hi, I’m ${BOT} from SplitCheck. I find food that fits everyone here. Each of you, tell me your diet, budget and craving, like “veg, 300 tak, biryani khani hai”. I’ll do the rest.`;
 export const present = () => ({ readyState: 0, send() {} }); // counts as here, but text goes through the tap

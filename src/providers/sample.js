@@ -128,11 +128,13 @@ export function makeSampleProvider({ now = () => new Date(), loads = null, demoR
       let day = 'Today';
       let mins = find(nowMin + 45);
       if (!mins.length) { day = 'Tomorrow'; mins = find(18 * 60 + 30); }
+      // Each place has a few table sizes; a group gets the smallest that fits. The booking fee is per seat, so empty seats cost too.
+      const table = [[2, 6], [4, 8], [2, 4, 6], [6, 10]][seed % 4].find((s) => s >= guests) ?? guests, seatFee = 50 + (seed % 4) * 25;
       return mins.slice(0, 5).map((m) => {
         const h = Math.floor(m / 60);
         const full = loads ? ((loads[id] ?? 0) >= 25 ? 0.95 : 0.3) : Math.min(1, 0.15 + mealRush(m) * (0.35 + hash(day + id + m) * 0.6));
         const extra = full >= 0.8 ? 25 : full >= 0.55 ? 10 : 0;
-        return { id: `${day}-${m}`, day, full: Math.round(full * 100), extra, level: level(extra), time: `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` };
+        return { id: `${day}-${m}`, day, table, fee: table * seatFee, full: Math.round(full * 100), extra, level: level(extra), time: `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` };
       });
     },
     async place_food_order(id, people = 1, eta = 30) { placed.push({ id, size: Math.ceil(people / 2), until: now().getTime() + eta * 60e3 }); return { ref: ref('SC') }; },
