@@ -392,3 +392,36 @@ dialog .btn{margin-top:10px}dialog .link{margin-top:14px}
 .shared li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 14px;align-items:center}
 .shared small{display:block;color:var(--ink-2);font-size:14px}.shared .price{text-align:right}.shared .price b{font-weight:900;font-variant-numeric:tabular-nums}
 @media (max-width:560px){.shared li{grid-template-columns:minmax(0,1fr) auto}.shared .btn{grid-column:1/-1}}
+
+/* ---------- demo video ---------- */
+.demo{max-width:1180px;margin:0 auto;padding:60px 20px 10px}
+.demo .head h2{font-size:27px;font-weight:900;letter-spacing:-.02em}
+.demo .head .hint{margin-top:6px;max-width:640px}
+.demo video{display:block;width:100%;height:auto;margin-top:22px;border-radius:24px;background:#000;box-shadow:var(--lift)}
+.demo .tall{display:none}
+@media (max-width:700px){
+  .demo{padding-top:44px}
+  .demo .wide{display:none}
+  .demo .tall{display:block;max-width:440px;margin-left:auto;margin-right:auto;border-radius:20px}
+}
+
+/* ---------- survey ---------- */
+.survey{max-width:1180px;margin:0 auto;padding:56px 20px 30px}
+.survey .head h2{font-size:27px;font-weight:900;letter-spacing:-.02em}
+.survey .head .hint{max-width:640px}
+.survey .cols{display:grid;grid-template-columns:2fr 1fr;gap:20px;margin-top:22px}
+.survey .cols>div{background:#fff;border-radius:22px;padding:22px 24px;box-shadow:var(--lift)}
+.survey .cols>div:last-child{background:var(--wash)}
+.survey h3{font-size:17px;font-weight:900;margin-bottom:6px}
+.survey ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));column-gap:28px}
+.survey li{display:flex;gap:14px;align-items:baseline;padding:14px 0;border-top:1px solid var(--line)}
+.survey li b{font-size:32px;font-weight:900;color:var(--orange-ink);min-width:78px;letter-spacing:-.02em}
+.survey li span{font-size:15px;line-height:1.45;color:var(--ink)}
+.survey .survey-note{margin-top:12px;font-size:13px;color:var(--ink-2)}
+.survey .links{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px}
+@media (max-width:700px){
+  .survey{padding-top:40px}
+  .survey .cols{grid-template-columns:1fr}
+  .survey li b{font-size:28px;min-width:66px}
+  .survey .links .btn{flex:1 1 100%}
+}

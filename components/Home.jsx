@@ -95,8 +95,25 @@ export default function Home({ invited = '' }) {
           <Brand /><h2>Bring the whole group</h2><p>On the same Wi-Fi? Scan this to open SplitCheck on a phone. No app, no login.</p>
         </div><div className="handset"><QR text={outlets.phoneUrl} /></div></section>
       )}
+      <DemoVideo />
+      <Survey />
       <footer>Concept prototype for a case competition, using sample restaurants and simulated crowds. Not an official Swiggy product.</footer>
     </div>
+  );
+}
+
+/** The demo video. Laptops get the wide cut, phones the 4:5 cut; each loads only when played. */
+function DemoVideo() {
+  return (
+    <section className="demo" aria-labelledby="demo-title">
+      <div className="head"><h2 id="demo-title">See SplitCheck in action</h2><p className="hint">A group plans two meals: Hinglish chat, crowd-aware picks, a shared table and a fair UPI split. 1 min 43 s.</p></div>
+      <video className="wide" controls playsInline preload="none" poster="/video/splitcheck-demo-laptop.jpg" width="1600" height="900">
+        <source src="/video/splitcheck-demo-laptop.mp4" type="video/mp4" />
+      </video>
+      <video className="tall" controls playsInline preload="none" poster="/video/splitcheck-demo-phone.jpg" width="720" height="900">
+        <source src="/video/splitcheck-demo-phone.mp4" type="video/mp4" />
+      </video>
+    </section>
   );
 }
 
@@ -136,5 +153,42 @@ export function Photo({ o, badge }) {
       <Dish kind={r.art} />{badge && <span className="badge">{badge}</span>}
       <div className="name"><h3>{r.name}</h3><Rating value={r.rating} /></div>
     </div>
+  );
+}
+
+const SHEET = 'https://docs.google.com/spreadsheets/d/1O_cDb23SGofcqY16fz4uSyl0fDB0sFVOBE_ORdGXcEI/edit?gid=2062136086#gid=2062136086';
+const FORM = 'https://docs.google.com/forms/d/e/1FAIpQLScgWB4ahrysjck1_FsHAs4pfIjHnZdabJbjIfWkTGMonIY4_Q/viewform';
+
+/** Our campus survey: headline results and links to the form and the raw responses. */
+function Survey() {
+  const students = [
+    ['67%', 'dropped a group food plan in the last two weeks and ate alone, went to the mess or skipped the meal'],
+    ['53%', 'spend 15 minutes or more in the group chat just agreeing where to eat'],
+    ['67%', 'won\u2019t install a new app for it unless a friend sends a link, or would rather stay on WhatsApp or Telegram'],
+    ['51%', 'would switch to a faster outlet or a Dineout slot if they knew a kitchen was overloaded'],
+  ];
+  const outlets = [
+    ['71%', 'reject, delay or miss orders at least a few times a week during peak hours'],
+    ['43%', 'say their rush comes in sudden spikes, around college events or a bad mess menu'],
+  ];
+  const list = (rows) => (
+    <ul>{rows.map(([n, t]) => <li key={t}><b>{n}</b><span>{t}</span></li>)}</ul>
+  );
+  return (
+    <section className="survey" aria-labelledby="survey-title">
+      <div className="head">
+        <h2 id="survey-title">We asked 172 people on campus first</h2>
+        <p className="hint">135 students and hostelers and 37 outlet owners around MUJ answered our 90-second survey before we built SplitCheck.</p>
+      </div>
+      <div className="cols">
+        <div><h3>Students</h3>{list(students)}</div>
+        <div><h3>Outlet owners</h3>{list(outlets)}</div>
+      </div>
+      <p className="survey-note">Percentages are of the people who answered each question.</p>
+      <div className="links">
+        <a className="btn" href={SHEET} target="_blank" rel="noopener noreferrer">See all responses</a>
+        <a className="btn quiet" href={FORM} target="_blank" rel="noopener noreferrer">Open the survey</a>
+      </div>
+    </section>
   );
 }
