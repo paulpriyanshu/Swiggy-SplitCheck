@@ -6,3 +6,4 @@ node_modules/
 .next/
 _to_delete/
 .DS_Store
+demo/
