@@ -91,7 +91,7 @@ test('Host answers stream word by word, tagged to the person who asked', async (
   const full = 'Sabse accha ₹ coupon apne aap lag jata hai.';
   const { room, b } = await roomWith(() => full);
   const got = []; b.sockets.add({ readyState: 1, send: (s) => { const d = JSON.parse(s); if (d.type === 'stream') got.push(d); } });
-  room.chat(b, 'ye coupon kaise lagta hai?'); await wait(80);
+  room.chat(b, 'ye coupon kaise lagta hai?'); await room.idle();
   const msg = room.messages.at(-1);
   assert.equal(msg.text, full); assert.deepEqual(msg.mention, { id: b.id, name: 'Dev' }); assert.ok(!msg.streaming);
   assert.ok(got.length > 4); assert.ok(got.every((d) => full.startsWith(d.text))); assert.ok(got.at(-1).done);
@@ -99,7 +99,7 @@ test('Host answers stream word by word, tagged to the person who asked', async (
 test('an invented number never reaches the screen', async () => {
   const { room, b } = await roomWith(() => 'Coupon se poore 999 rupaye bachenge aaj.');
   const got = []; b.sockets.add({ readyState: 1, send: (s) => got.push(s) });
-  room.chat(b, 'ye coupon kaise lagta hai?'); await wait(80);
+  room.chat(b, 'ye coupon kaise lagta hai?'); await room.idle();
   assert.ok(!got.join('').includes('999')); assert.match(room.messages.at(-1).text, /Aise batao/);
 });
 test('replies tag one person, group news tags everyone', async () => {

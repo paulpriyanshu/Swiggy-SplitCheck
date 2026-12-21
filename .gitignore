@@ -6,3 +6,7 @@ data/
 !.env.example
 .neon
 .vercel
+
+# Local-only: demo videos (too big for GitHub) and old snapshots
+demo/
+_to_delete/
